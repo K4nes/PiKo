@@ -2293,7 +2293,6 @@ button {
   --radius: 0.625rem;
 }
 
-
 @utility scrollbar-hide {
   &::-webkit-scrollbar {
     display: none;
@@ -2483,25 +2482,18 @@ button {
 }
 
 .prompt-input {
-  position: relative;
   min-height: 52px;
-  padding: 9px 11px;
+  padding: 10px;
 }
 
 .prompt-input textarea {
-  min-height: 32px;
-  padding: 2px 48px 2px 2px;
+  min-height: 28px;
+  padding: 2px;
   font-size: var(--reading-size);
   font-weight: var(--reading-weight);
   line-height: 1.65;
-}
-
-.prompt-input > div:last-child {
-  position: absolute;
-  right: 9px;
-  bottom: 9px;
-  margin-top: 0;
-  min-height: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .prompt-input textarea:focus-visible {

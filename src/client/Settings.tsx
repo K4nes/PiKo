@@ -1,7 +1,7 @@
-import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
+import { ModelCombobox } from "@/components/agents/model-combobox";
 import {
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
@@ -354,7 +354,6 @@ function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () =
 export default function Settings() {
   const [state, setState] = useState<AppState | null>(null);
   const [selected, setSelected] = useState<ProviderId>("openrouter");
-  const [modelQuery, setModelQuery] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
@@ -392,7 +391,6 @@ export default function Settings() {
   const provider: Provider | undefined = state?.providers.find((item) => item.id === selected);
   useEffect(() => {
     setKey("");
-    setModelQuery("");
     setMessage(null);
     setBaseUrl(
       selected === "openrouter"
@@ -401,20 +399,14 @@ export default function Settings() {
     );
   }, [selected]);
 
-  const selectedModel = state
-    ? `${state.settings.models.defaultProvider ?? ""}|${state.settings.models.defaultModel ?? ""}`
+  const selectedModel = state?.settings.models.defaultProvider && state.settings.models.defaultModel
+    ? `${state.settings.models.defaultProvider}|${state.settings.models.defaultModel}`
     : "";
   const models = useMemo(
     () => (state?.models ?? []).filter((model) => model.providerId === selected || selected === "openrouter"),
     [state?.models, selected],
   );
-  const visibleModels = useMemo(() => {
-    const needle = modelQuery.trim().toLowerCase();
-    if (!needle) return models;
-    return models.filter((model) =>
-      `${model.providerId} ${model.id} ${model.name}`.toLowerCase().includes(needle),
-    );
-  }, [models, modelQuery]);
+
 
   async function testConnection() {
     setBusy(true);
@@ -663,28 +655,15 @@ export default function Settings() {
               <section className="settings-section">
                 <div className="section-head">
                   <h2>Models</h2>
-                  <span className="section-count">
-                    {modelQuery.trim() ? `${visibleModels.length} of ${models.length}` : `${models.length} available`}
-                  </span>
-                </div>
-                <div className="border-b border-border p-3">
-                  <Input
-                    aria-label="Search models"
-                    placeholder="Search models"
-                    value={modelQuery}
-                    onChange={setModelQuery}
-                    leftIcon={<Search className="size-3.5" />}
-                  />
+                  <span className="section-count">{models.length} available</span>
                 </div>
                 {models.length === 0 ? (
                   <div className="empty-section">
                     No models yet. Test the connection and save it to fetch the catalog.
                   </div>
-                ) : visibleModels.length === 0 ? (
-                  <div className="empty-section">No models match that search.</div>
                 ) : (
                   <div className="model-list">
-                    {visibleModels.map((model) => (
+                    {models.map((model) => (
                       <div className="model-row" key={`${model.providerId}:${model.id}`}>
                         <span className="model-id">{model.id}</span>
                         <span className="model-context">{context(model.contextWindow)}</span>
@@ -703,20 +682,20 @@ export default function Settings() {
                     <div className="row-title">Chat model</div>
                     <div className="row-help">The app default. New agents use it unless they choose another.</div>
                   </div>
-                  <select
-                    className="settings-select"
-                    aria-label="Chat model"
+                  <ModelCombobox
                     value={selectedModel}
-                    disabled={busy || state.models.length === 0}
-                    onChange={(event) => void chooseModel(event.target.value)}
-                  >
-                    <option value="|">No model selected</option>
-                    {state.models.map((model) => (
-                      <option key={`${model.providerId}:${model.id}`} value={`${model.providerId}|${model.id}`}>
-                        {model.providerId} / {model.name}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(value) => void chooseModel(value)}
+                    options={state.models.map((model) => ({
+                      value: `${model.providerId}|${model.id}`,
+                      label: `${model.providerId} / ${model.name}`,
+                      searchText: `${model.providerId} ${model.id} ${model.name}`,
+                    }))}
+                    ariaLabel="Chat model"
+                    placeholder="Search models"
+                    className="w-64 shrink-0"
+                    triggerClassName="h-9 px-3"
+                    inputClassName="h-9 text-xs"
+                  />
                 </div>
               </section>
             </div>

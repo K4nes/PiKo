@@ -14,6 +14,21 @@ test.describe('agent profile and mind', () => {
     await screen.getByLabel('Message Research').waitFor();
 
     await screen.getByRole('button', 'Bot settings').click();
+    const chrome = await browser.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      return {
+        eyebrow: [...(dialog?.querySelectorAll('p') ?? [])].some((node) =>
+          /^bot settings$/i.test(node.textContent?.trim() ?? ""),
+        ),
+        arrows: [...(dialog?.querySelectorAll('button') ?? [])].filter(
+          (button) =>
+            button.offsetParent !== null &&
+            /^scroll tabs /i.test(button.getAttribute("aria-label") ?? ""),
+        ).length,
+      };
+    });
+    expect(chrome.eyebrow).toBe(false);
+    expect(chrome.arrows).toBe(0);
     await screen.getByLabel('Agent name').fill('Research Lab');
     await screen.getByLabel('Agent purpose').fill('Finds and checks sources');
     await screen.getByRole('button', 'Save').click();

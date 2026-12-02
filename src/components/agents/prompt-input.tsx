@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/prompt-input
 
-import { ArrowUp, ChevronDown, Plus, Search, Square } from "lucide-react";
+import { ArrowUp, Plus, Square } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
@@ -22,11 +22,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/motion/dropdown-menu";
 import { MENU_ITEM_CLASS, MenuItemHighlight } from "@/components/motion/menu/menu-item-highlight";
+import { ModelCombobox } from "@/components/agents/model-combobox";
 import { Tooltip } from "@/components/motion/tooltip";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "@/lib/ease";
 import { useRowCursor } from "@/lib/hooks/use-row-cursor";
@@ -170,24 +169,8 @@ export function PromptInput({
     defaultModel ?? models[0]?.value,
   );
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [modelsOpen, setModelsOpen] = useState(false);
-  const [modelQuery, setModelQuery] = useState("");
   const currentValue = value ?? internalValue;
   const currentModelValue = model ?? internalModel;
-  const currentModel = models.find(
-    (option) => option.value === currentModelValue,
-  );
-  const modelNeedle = modelQuery.trim().toLowerCase();
-  const visibleModels = modelNeedle
-    ? models.filter((option) => {
-        const label = typeof option.label === "string" ? option.label : "";
-        return `${option.value} ${label}`.toLowerCase().includes(modelNeedle);
-      })
-    : models;
-
-  useEffect(() => {
-    if (!modelsOpen) setModelQuery("");
-  }, [modelsOpen]);
   const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading;
 
   // Slash commands: the word before the caret, when it starts with `/`.
@@ -474,73 +457,21 @@ export function PromptInput({
         ) : null}
         {leadingAction}
         {models.length ? (
-          // The same menu as the plus: a model is a pick from a short list,
-          // with the check at the end of the chosen row.
-          <DropdownMenu open={modelsOpen} onOpenChange={setModelsOpen}>
-            <DropdownMenuTrigger disabled={disabled || loading}>
-              <button
-                type="button"
-                disabled={disabled || loading}
-                className="inline-flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
-              >
-                {currentModel?.icon ? (
-                  <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-3.5">
-                    {currentModel.icon}
-                  </span>
-                ) : null}
-                <span className="truncate">{currentModel?.label ?? t("chooseModel")}</span>
-                <motion.span
-                  aria-hidden="true"
-                  animate={{ rotate: modelsOpen ? 180 : 0 }}
-                  transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                  className="flex shrink-0"
-                >
-                  <ChevronDown className="size-3.5" />
-                </motion.span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" sideOffset={8} className="max-h-80 w-72 overflow-y-auto">
-              <div className="sticky top-0 z-10 border-b border-border bg-popover p-2">
-                <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2">
-                  <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="sr-only">Search models</span>
-                  <input
-                    autoFocus
-                    value={modelQuery}
-                    onChange={(event) => setModelQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.preventDefault();
-                      if (event.key !== "Escape") event.stopPropagation();
-                    }}
-                    placeholder="Search models"
-                    className="h-full min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60"
-                  />
-                </label>
-              </div>
-              {visibleModels.length ? (
-                <DropdownMenuRadioGroup value={currentModelValue ?? ""} onValueChange={setModel}>
-                  {visibleModels.map((option) => (
-                    <DropdownMenuRadioItem
-                      key={option.value}
-                      value={option.value}
-                      disabled={option.disabled}
-                      closeOnSelect
-                      textValue={typeof option.label === "string" ? option.label : undefined}
-                    >
-                      {option.icon ? (
-                        <span aria-hidden="true" className="flex shrink-0">
-                          {option.icon}
-                        </span>
-                      ) : null}
-                      <span className="min-w-0 truncate">{option.label}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              ) : (
-                <p className="px-3 py-4 text-xs text-muted-foreground">No models match that search.</p>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ModelCombobox
+            value={currentModelValue ?? ""}
+            onValueChange={setModel}
+            options={models.map((option) => ({
+              value: option.value,
+              label: option.label,
+              searchText: typeof option.label === "string" ? option.label : undefined,
+            }))}
+            ariaLabel={t("chooseModel")}
+            placeholder={t("chooseModel")}
+            side="top"
+            className="min-w-0 max-w-52"
+            triggerClassName="h-8 px-2"
+            inputClassName="h-8 min-w-0 text-xs"
+          />
         ) : null}
 
         <span className="relative ml-auto flex">

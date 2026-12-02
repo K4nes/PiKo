@@ -6,6 +6,7 @@ import type { Agent, AppState, FaceShape } from "../shared/types";
 import { updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { MemoryList } from "./Memory";
+import { ModelCombobox } from "@/components/agents/model-combobox";
 import { Button } from "@/components/motion/button";
 import { ColorSelector, ColorSelectorItem, ColorSelectorLabel, ColorSelectorList } from "@/components/motion/color-selector";
 import { Drawer } from "@/components/motion/drawer";
@@ -167,22 +168,26 @@ export function BotSettings({
               <Input label="Name" aria-label="Agent name" value={name} onChange={setName} />
               <Input label="Label" aria-label="Agent purpose" value={purpose} onChange={setPurpose} />
 
-              <label className="grid gap-2 text-sm text-muted-foreground">
+              <div className="grid gap-2 text-sm text-muted-foreground">
                 <span>Model</span>
-                <Select value={model} onValueChange={setModel}>
-                  <SelectTrigger aria-label="Agent model">
-                    <SelectValue placeholder="App default" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64 overflow-y-auto">
-                    <SelectItem value="">App default</SelectItem>
-                    {state.models.map((item) => (
-                      <SelectItem key={`${item.providerId}:${item.id}`} value={`${item.providerId}|${item.id}`}>
-                        {item.providerId} / {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
+                <ModelCombobox
+                  value={model}
+                  onValueChange={setModel}
+                  options={[
+                    { value: "", label: "App default" },
+                    ...state.models.map((item) => ({
+                      value: `${item.providerId}|${item.id}`,
+                      label: `${item.providerId} / ${item.name}`,
+                      searchText: `${item.providerId} ${item.id} ${item.name}`,
+                    })),
+                  ]}
+                  ariaLabel="Agent model"
+                  placeholder="App default"
+                  className="w-full"
+                  triggerClassName="h-10 px-3"
+                  inputClassName="h-10 text-sm"
+                />
+              </div>
 
               <div className="grid gap-2">
                 <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Shape</span>
