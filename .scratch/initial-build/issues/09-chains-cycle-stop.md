@@ -4,7 +4,7 @@
 
 **Blocked by:** 08 — Handoff: lead delegates with async result.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Every agent bot has the handoff tool; handoffs can continue past one hop.
 - [ ] A task records the bots that have received it; a handoff to a bot already in that set is refused with a visible tool error and creates nothing.

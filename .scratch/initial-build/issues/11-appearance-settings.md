@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 — Model settings: OpenRouter + Custom.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Settings shows Appearance as a real screen with mode and family controls.
 - [ ] Light, dark, and system change the app tokens immediately; system follows the OS setting.

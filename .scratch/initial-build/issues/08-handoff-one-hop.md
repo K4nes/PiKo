@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 — Lead creates agent bots by tool.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] A lead handoff creates a task with origin, recipient, instruction, context, and status, and appends a labeled task message to the recipient's thread.
 - [ ] The source thread shows a handoff card that moves through working and done, or failed, without manual refresh.

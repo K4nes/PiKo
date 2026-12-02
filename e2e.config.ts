@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 try {
   process.loadEnvFile('.env');
 } catch {
-  // CI supplies E2E_USER_OWNER_PASSWORD instead.
+  // CI supplies its own environment.
 }
 
 const magpie = createOpenAICompatible({
@@ -16,23 +16,21 @@ const magpie = createOpenAICompatible({
 
 export default {
   workers: 1,
+  retries: 0,
   agents: {
     default: {
       model: magpie('river/deepseek-ai/DeepSeek-V4.1-Flash-1017'),
       system: 'You are a thorough QA agent. Verify every outcome.',
     },
   },
-  credentials: {
-    owner: { username: 'owner', password: () => process.env.APP_PASSWORD ?? process.env.E2E_USER_OWNER_PASSWORD ?? '' },
-  },
   targets: [{
     engine: web(),
     app: {
-      url: process.env.APP_URL ?? 'http://127.0.0.1:3000',
+      url: process.env.APP_URL ?? 'http://127.0.0.1:5173',
       command: {
         executable: 'npm',
-        args: ['start'],
-        reuseExisting: true,
+        args: ['run', 'dev:e2e'],
+        reuseExisting: false,
         startupTimeout: 120_000,
         log: '.e2e/logs/app.log',
       },

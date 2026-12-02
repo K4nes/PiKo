@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Durable lead conversation.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The Settings shell and nav render with Models; later settings items appear only with their own screens.
 - [ ] OpenRouter can be connected with a key; a test call reports success or a specific failure before saving.
@@ -12,4 +12,4 @@
 - [ ] The default chat model is selectable from the catalog and persists; Pi's next turn uses it.
 - [ ] Keys are sealed at rest, never included in a read response, and never logged.
 - [ ] The Models screen renders at 320px and 1280px without clipping.
-- [ ] E2E tests connect OpenRouter and Custom, test a key, select the default model, and show the no-key error. Custom points at the local gateway, so no provider is mocked.
+- [ ] E2E tests connect Custom, test a key, select the default model, and show OpenRouter's no-key error. Custom points at the local gateway, so no provider is mocked. OpenRouter's live connection needs a real key in production.

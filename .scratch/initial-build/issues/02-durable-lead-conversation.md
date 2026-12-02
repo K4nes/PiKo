@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Clean scaffold, access login, and app shell.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The Companion DO owns the lead's thread and memory namespace. Pi is seeded once with the app name.
 - [ ] The roster shows Pi with a live state; the lead thread is the default view and can be sent a message.

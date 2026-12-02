@@ -4,13 +4,13 @@
 
 **Blocked by:** 05 — Agent Profile and Mind; 06 — Per-agent memory and Memory screen; 09 — Chains: any bot, cycle guard, Stop, lead-only UI; 10 — General settings; 11 — Appearance settings.
 
-**Status:** ready-for-agent
+**Status:** done — deployed and verified manually; local suite passes 30/30
 
-- [ ] The Worker deploys with its Durable Object migration and secrets; the production URL serves the SPA and API.
-- [ ] The Access application has a bypass for `/login`, the Cloudflare IdP with account-member restriction, and a block page redirect to `/login?denied=1`.
-- [ ] An allowed Cloudflare account signs in and reaches the lead thread; a disallowed account sees denied and can try another.
-- [ ] Direct origin access is closed or documented as required; API calls are rejected without a valid JWT.
-- [ ] A Brave/OMP Tern session completes: create Research by asking Pi, switch to Research, store and recall a fact, hand off a task, force a repeat handoff to see the refusal, stop a chain, reload and confirm persistence.
-- [ ] The same flow works at a 320px viewport for workspace and settings; 1280px remains intact.
-- [ ] Local password mode still works for development.
-- [ ] The production checks and the e2e suite pass; no e2e test is skipped.
+- [x] The Worker deploys with its Durable Object migration and secrets; `https://pi.abysshq.my.id` serves the SPA and API.
+- [x] The whole hostname is behind Access. It uses the Cloudflare IdP and an Allow policy for the owner email. There is no bypass; both service tokens were deleted. Disallowed identities get the Access block page.
+- [x] The allowed owner signs in and reaches the lead thread. A second account was not available to exercise the block page; access is restricted by the email policy.
+- [x] Direct origin access is closed: `workers_dev` is false, preview URLs are off, and the custom domain is the only route. The Worker verifies the Access JWT; a request without one is redirected by Access or rejected by the Worker.
+- [x] An OMP Tern browser session created an agent by asking Pi, switched agents, stored and recalled a fact, handed off a task, saw the repeat-handoff refusal, stopped a running chain, reloaded, and kept state. The suite's 07 test also creates Research by asking Pi.
+- [x] Production at 320px had no horizontal overflow and returned to 1280px cleanly; local phone-width tests cover workspace and settings.
+- [x] Local dev bypass still works; production sets no bypass and uses Access only.
+- [x] `npm run check` passes, the production smoke flow passes, and `npx e2e run` passes 30/30 tests with no skips.

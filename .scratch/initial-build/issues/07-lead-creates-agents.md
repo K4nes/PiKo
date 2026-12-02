@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 — Agent roster and manual creation.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The lead has `create_agent`; other bots do not have it.
 - [ ] An explicit request such as “create a Research agent for travel” results in one bot with the requested name, purpose, and instructions, and a tool card in the lead thread.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 — Agent roster and manual creation.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] `remember` stores a fact for the calling agent with category, confidence, and timestamp; `recall` returns only that agent's facts.
 - [ ] A fact stored by one bot is absent from another bot's recall and Memory tab.

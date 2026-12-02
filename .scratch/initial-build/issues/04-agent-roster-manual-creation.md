@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 — Model settings: OpenRouter + Custom.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The roster lists Pi and every created bot with state and current task, and switching opens that bot's thread.
 - [ ] The New agent overlay validates a name, stores purpose, avatar tone, and model, and creates the bot immediately.

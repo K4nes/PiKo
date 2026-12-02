@@ -17,7 +17,7 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 
 1. As the owner, I want to sign in with the Cloudflare account that has access, so that no password is shared.
 2. As a blocked user, I want a clear Access denied page, so that I know the account is not allowed and can try another.
-3. As a developer, I want password sign-in locally, so that I can work without Cloudflare Access.
+3. As a developer, I want a local auth bypass, so that e2e and local work do not need Cloudflare Access.
 4. As the owner, I want my access session to survive a reload, so that I do not sign in repeatedly.
 5. As the owner, I want to sign out, so that a shared browser does not keep access.
 6. As the owner, I want the origin to verify every API call, so that bypassing the UI does not bypass access.
@@ -76,7 +76,7 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 
 ### Runtime
 
-- One Worker serves the SPA, `/api/*`, and the public `/login`.
+- One Worker serves the SPA and `/api/*`. Production puts Access in front of the whole hostname; `/login` is a local-only SPA fallback, not a public production route.
 - One SQLite-backed `CompanionDO` per install owns the roster, every agent thread and memory, tasks, settings, and encrypted keys. This is the single-writer boundary.
 - Each agent bot is a runtime inside the DO with its own storage namespace and harness, sharing the DO's SQLite operation queue. A DO alarm resumes due work; the harness's wake callback arms the next alarm.
 - pi-durable supplies the harness, storage, task, and memory primitives. pi-ai supplies the providers. Only Workers-safe entry points are used.
@@ -86,9 +86,10 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 ### Auth
 
 - Production uses Cloudflare Access with the Cloudflare identity provider. The Worker verifies `cf-access-jwt-assertion` against the team JWKS and audience on every `/api/*` request.
-- `/login` is public. It renders the designed page and links to the team login; the Access block page redirects denied identities to `/login?denied=1`. The page offers logout and retry.
-- Local development uses password mode with an HMAC session cookie; `/login` redirects to the app.
-- Auth mode is exposed on the health endpoint so the SPA can choose password form or Access redirect on 401.
+- Production has no Access bypass. Unauthenticated visitors sign in through the Cloudflare identity provider at the edge. Disallowed identities see the Access block page and can retry with another account. `/login` is not reachable before Access.
+- The designed login page remains the local fallback when auth is off or `AUTH_DEV_BYPASS=1`; it is not a production entry point.
+- Local development uses `AUTH_DEV_BYPASS=1`, which authenticates a local owner only when Access is not configured. Production never sets it and always verifies Access.
+- The SPA login page is local-only and renders the Access design for development.
 - API authorization never trusts query parameters.
 
 ### Agents
@@ -128,7 +129,7 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 - Keys are app-wide, sealed with a Worker secret, never returned to the client. A test call validates a key before save.
 - Model catalogs are fetched from the provider and cached. The Models screen lists providers, connection state, models, and the default chat model.
 - Each agent chooses its model from the configured catalog; new agents default to the app default.
-- Mock provider for deterministic tests.
+- E2E uses the real local Custom endpoint; no provider is mocked.
 - No consolidation model, spend tracking, or fallback keys.
 
 ### Settings and UI
@@ -154,7 +155,7 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 ### Deployment
 
 - `wrangler` deployment with Workers Assets, a SQLite-backed DO migration, and secrets for the session key and key-encryption key.
-- Cloudflare Access application: bypass policy for `/login`; Cloudflare IdP with account-member restriction; block page redirect to `/login?denied=1`.
+- Cloudflare Access application: whole hostname behind Access; Cloudflare IdP; allow policy for the owner email; no bypass. Access's default block page; no redirect.
 - A custom domain or workers.dev hostname is an operational choice at deploy time, not a code change.
 
 ## Testing Decisions
@@ -163,7 +164,7 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 - One seam: the running app. E2E tests drive the browser and the HTTP API through the Worker and the Companion DO; they never import app internals.
 - Agent steps use the local OMP Magpie gateway at `http://127.0.0.1:3425/v1`, model `river/deepseek-ai/DeepSeek-V4.1-Flash-1017`, through `@ai-sdk/openai-compatible`. No Vercel Gateway key is required locally; CI can override the base URL and model.
 - Each ticket adds its own e2e test: one behaviour, arrange-act-assert, every assertion at the end, and state owned by the test. Every test must pass alone by `file:line` and twice in a row.
-- Secrets use `credentials` and `secrets` handles. The owner password and provider keys never appear as literals or reach model input.
+- Provider keys use `secrets` handles and are never literals or reach model input. Local e2e uses the dev auth bypass; ticket 12 covers real Access identities.
 - The rebuilt app keeps the same e2e project; ticket 01 updates its target URL and start command to the Workers dev server.
 - Ticket 12 runs the same suite against production and the Brave/OMP Tern flow. No ticket creates a separate manual-only check.
 
@@ -186,5 +187,5 @@ Delete the current application code and scaffold a Workers app from Cloudflare's
 - No numeric cap is deliberate. A long task can visit every agent once; with a large roster that can be expensive. Stop is the human control; the cycle guard is the loop control. This risk is accepted.
 - One Companion DO is a v1 simplification. If roster size or concurrent work hits DO memory or single-writer limits, per-agent DOs are the next architecture.
 - The Doop canvas is the visual source: Page 1 workspace (`DQjjWWCRd-`, lead-thread chain), settings frames, and login frames. The rejected full-visibility and cap frames were deleted.
-- The Access bypass and block-page redirect are deployment configuration; without them, the custom `/login` is unreachable or the app loops at the edge.
+- Access is edge configuration; the Worker also verifies the Access JWT. The custom `/login` is local-only and is not used in production.
 - The reset is irreversible. No backup was requested.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 — Agent roster and manual creation.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Agent settings open from the roster or the thread header with Profile and Mind; no Skills tab.
 - [ ] Profile saves name, purpose, avatar tone, and model, and the roster and thread header update immediately.

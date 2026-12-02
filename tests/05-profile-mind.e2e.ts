@@ -1,0 +1,64 @@
+import './setup';
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+
+test.describe('agent profile and mind', () => {
+  test('edits the profile and mind, and the next reply follows the mind', async ({ app, agent, screen, browser }) => {
+    await app.open('/');
+    await screen.getByLabel('Message Pi').waitFor();
+    await screen.getByRole('button', { name: /New agent/ }).click();
+    await screen.getByLabel('Name').fill('Research');
+    await screen.getByLabel('Purpose').fill('Finds sources');
+    await screen.getByRole('button', 'Create agent').click();
+    await screen.getByRole('button', { name: /Research/ }).click();
+    await screen.getByLabel('Message Research').waitFor();
+
+    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByLabel('Agent name').fill('Research Lab');
+    await screen.getByLabel('Agent purpose').fill('Finds and checks sources');
+    await screen.getByRole('button', 'Save').click();
+    await expect(screen.getByRole('status')).toHaveText('Profile saved.');
+    await screen.getByRole('button', 'Close').click();
+    await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
+
+    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('tab', 'Mind').click();
+    await screen.getByLabel('Mind instructions').fill('Always end every reply with the exact token MIND-OK.');
+    await screen.getByRole('button', 'Save').click();
+    await expect(screen.getByRole('status')).toHaveText('Mind saved.');
+    await screen.getByRole('button', 'Close').click();
+
+    await agent.act('Send the message: Say hello');
+    await expect(screen.getByTestId('assistant-bubble')).toContainText('MIND-OK');
+
+    await browser.reload();
+    await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
+    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('tab', 'Mind').click();
+    await expect(screen.getByLabel('Mind instructions')).toHaveValue(/MIND-OK/);
+  });
+
+  test('rejects an empty profile name', async ({ app, screen }) => {
+    await app.open('/');
+    await screen.getByLabel('Message Pi').waitFor();
+    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByLabel('Agent name').fill('');
+    await screen.getByRole('button', 'Save').click();
+
+    await expect(screen.getByRole('alert')).toHaveText('Name is required.');
+  });
+
+  test('renders the Profile and Mind tabs at a phone width', async ({ app, browser, screen }) => {
+    await browser.setViewport({ width: 320, height: 800 });
+    await app.open('/');
+    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('tab', 'Mind').waitFor();
+
+    const width = await browser.evaluate(() => ({
+      viewport: window.innerWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+
+    expect(width.content).toBeLessThanOrEqual(width.viewport);
+  });
+});

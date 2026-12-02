@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 — Model settings: OpenRouter + Custom.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Settings shows General alongside Models as a real screen.
 - [ ] App name updates the chrome and the agents' context immediately.
