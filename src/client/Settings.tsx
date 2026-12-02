@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
@@ -353,6 +354,7 @@ function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () =
 export default function Settings() {
   const [state, setState] = useState<AppState | null>(null);
   const [selected, setSelected] = useState<ProviderId>("openrouter");
+  const [modelQuery, setModelQuery] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
@@ -390,6 +392,7 @@ export default function Settings() {
   const provider: Provider | undefined = state?.providers.find((item) => item.id === selected);
   useEffect(() => {
     setKey("");
+    setModelQuery("");
     setMessage(null);
     setBaseUrl(
       selected === "openrouter"
@@ -405,6 +408,13 @@ export default function Settings() {
     () => (state?.models ?? []).filter((model) => model.providerId === selected || selected === "openrouter"),
     [state?.models, selected],
   );
+  const visibleModels = useMemo(() => {
+    const needle = modelQuery.trim().toLowerCase();
+    if (!needle) return models;
+    return models.filter((model) =>
+      `${model.providerId} ${model.id} ${model.name}`.toLowerCase().includes(needle),
+    );
+  }, [models, modelQuery]);
 
   async function testConnection() {
     setBusy(true);
@@ -653,15 +663,28 @@ export default function Settings() {
               <section className="settings-section">
                 <div className="section-head">
                   <h2>Models</h2>
-                  <span className="section-count">{models.length} available</span>
+                  <span className="section-count">
+                    {modelQuery.trim() ? `${visibleModels.length} of ${models.length}` : `${models.length} available`}
+                  </span>
+                </div>
+                <div className="border-b border-border p-3">
+                  <Input
+                    aria-label="Search models"
+                    placeholder="Search models"
+                    value={modelQuery}
+                    onChange={setModelQuery}
+                    leftIcon={<Search className="size-3.5" />}
+                  />
                 </div>
                 {models.length === 0 ? (
                   <div className="empty-section">
                     No models yet. Test the connection and save it to fetch the catalog.
                   </div>
+                ) : visibleModels.length === 0 ? (
+                  <div className="empty-section">No models match that search.</div>
                 ) : (
                   <div className="model-list">
-                    {models.map((model) => (
+                    {visibleModels.map((model) => (
                       <div className="model-row" key={`${model.providerId}:${model.id}`}>
                         <span className="model-id">{model.id}</span>
                         <span className="model-context">{context(model.contextWindow)}</span>

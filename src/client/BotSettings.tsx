@@ -138,14 +138,11 @@ export function BotSettings({
       className="w-[min(460px,100vw)] gap-0 p-0"
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
-        <div>
-          <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Bot settings</p>
-          <div className="mt-1 flex items-center gap-2">
-            <AgentFace agent={previewAgent} size={28} />
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold text-foreground">{name || agent.name}</h2>
-              <p className="truncate text-xs text-muted-foreground">{purpose || (agent.lead ? "Lead" : "Agent")}</p>
-            </div>
+        <div className="flex items-center gap-2">
+          <AgentFace agent={previewAgent} size={28} />
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold text-foreground">{name || agent.name}</h2>
+            <p className="truncate text-xs text-muted-foreground">{purpose || (agent.lead ? "Lead" : "Agent")}</p>
           </div>
         </div>
         <Button variant="ghost" size="icon" aria-label="Close settings" onClick={() => onOpenChange(false)}>
@@ -155,7 +152,7 @@ export function BotSettings({
 
       <div className="flex min-h-0 flex-1 flex-col px-5">
         <Tabs value={tab} onValueChange={setTab} variant="segment" className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="mt-4" wrapperClassName="text-center">
+          <TabsList className="mt-4" wrapperClassName="text-center [&>button]:hidden">
             <TabsTrigger value="profile">Profile</TabsTrigger>
             <TabsTrigger value="persona">Persona</TabsTrigger>
             <TabsTrigger value="memory">Memory</TabsTrigger>

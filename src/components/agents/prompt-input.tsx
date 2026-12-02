@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/prompt-input
 
-import { ArrowUp, ChevronDown, Plus, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, Plus, Search, Square } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
@@ -171,11 +171,23 @@ export function PromptInput({
   );
   const [actionsOpen, setActionsOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
   const currentValue = value ?? internalValue;
   const currentModelValue = model ?? internalModel;
   const currentModel = models.find(
     (option) => option.value === currentModelValue,
   );
+  const modelNeedle = modelQuery.trim().toLowerCase();
+  const visibleModels = modelNeedle
+    ? models.filter((option) => {
+        const label = typeof option.label === "string" ? option.label : "";
+        return `${option.value} ${label}`.toLowerCase().includes(modelNeedle);
+      })
+    : models;
+
+  useEffect(() => {
+    if (!modelsOpen) setModelQuery("");
+  }, [modelsOpen]);
   const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading;
 
   // Slash commands: the word before the caret, when it starts with `/`.
@@ -487,25 +499,46 @@ export function PromptInput({
                 </motion.span>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-56">
-              <DropdownMenuRadioGroup value={currentModelValue ?? ""} onValueChange={setModel}>
-                {models.map((option) => (
-                  <DropdownMenuRadioItem
-                    key={option.value}
-                    value={option.value}
-                    disabled={option.disabled}
-                    closeOnSelect
-                    textValue={typeof option.label === "string" ? option.label : undefined}
-                  >
-                    {option.icon ? (
-                      <span aria-hidden="true" className="flex shrink-0">
-                        {option.icon}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 truncate">{option.label}</span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+            <DropdownMenuContent side="top" align="start" sideOffset={8} className="max-h-80 w-72 overflow-y-auto">
+              <div className="sticky top-0 z-10 border-b border-border bg-popover p-2">
+                <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2">
+                  <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="sr-only">Search models</span>
+                  <input
+                    autoFocus
+                    value={modelQuery}
+                    onChange={(event) => setModelQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.preventDefault();
+                      if (event.key !== "Escape") event.stopPropagation();
+                    }}
+                    placeholder="Search models"
+                    className="h-full min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60"
+                  />
+                </label>
+              </div>
+              {visibleModels.length ? (
+                <DropdownMenuRadioGroup value={currentModelValue ?? ""} onValueChange={setModel}>
+                  {visibleModels.map((option) => (
+                    <DropdownMenuRadioItem
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
+                      closeOnSelect
+                      textValue={typeof option.label === "string" ? option.label : undefined}
+                    >
+                      {option.icon ? (
+                        <span aria-hidden="true" className="flex shrink-0">
+                          {option.icon}
+                        </span>
+                      ) : null}
+                      <span className="min-w-0 truncate">{option.label}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              ) : (
+                <p className="px-3 py-4 text-xs text-muted-foreground">No models match that search.</p>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}

@@ -8,11 +8,11 @@ import {
   Settings as SettingsIcon,
   Wrench,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Agent, AppState, Entry, Task } from "../shared/types";
-import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearance } from "./api";
+import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearance, updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { BotSettings } from "./BotSettings";
 import { NewAgent } from "./NewAgent";
@@ -219,7 +219,7 @@ function ChainBar({
 
   return (
     <div
-      className="mb-2 flex min-h-9 flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
+      className="chat-column mb-2 flex min-h-9 flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
       data-testid="chain-bar"
       data-failed={failed ? "yes" : "no"}
     >
@@ -562,6 +562,7 @@ export default function Workspace() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [chatModel, setChatModel] = useState("");
   const [liveText, setLiveText] = useState("");
   const [liveActivity, setLiveActivity] = useState<AgentActivityItem[]>([]);
   const [liveTaskId, setLiveTaskId] = useState<string | null>(null);
@@ -572,6 +573,7 @@ export default function Workspace() {
   const [botSettingsOpen, setBotSettingsOpen] = useState(false);
   const activeRef = useRef<string | null>(null);
   const lastAssistantRef = useRef<string | null>(null);
+  const scrollRef = useRef<HTMLElement | null>(null);
   const wide = useMediaQuery("(min-width: 900px)");
 
   const load = useCallback(async (agentId?: string | null) => {
@@ -696,6 +698,50 @@ export default function Workspace() {
   const activeTask = state?.tasks.find(
     (task) => task.recipientAgentId === activeAgent?.id && (task.status === "running" || task.status === "queued"),
   );
+  const activeModel = activeAgent?.modelProvider && activeAgent.modelId
+    ? `${activeAgent.modelProvider}|${activeAgent.modelId}`
+    : "";
+
+  useEffect(() => {
+    setChatModel(activeModel);
+  }, [activeAgent?.id, activeModel]);
+
+  const promptModels = useMemo(
+    () => [
+      { value: "", label: "App default" },
+      ...(state?.models ?? []).map((model) => ({
+        value: `${model.providerId}|${model.id}`,
+        label: `${model.providerId} / ${model.name}`,
+      })),
+    ],
+    [state?.models],
+  );
+
+  function handleChatWheel(event: WheelEvent<HTMLElement>) {
+    if (!event.deltaY) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest('[data-slot="message-scroller"], .prompt-input')) return;
+    if (scrollRef.current) scrollRef.current.scrollTop += event.deltaY;
+  }
+
+  async function changeModel(value: string) {
+    if (!activeAgent) return;
+    const previous = chatModel;
+    setChatModel(value);
+    setError(null);
+    try {
+      const [providerId, modelId] = value.split("|");
+      await updateAgent(activeAgent.id, {
+        modelProvider: value ? providerId || null : null,
+        modelId: value ? modelId || null : null,
+      });
+      await load(activeAgent.id);
+    } catch (caught) {
+      setChatModel(previous);
+      setError(caught instanceof Error ? caught.message : "The model could not be changed.");
+    }
+  }
 
   function selectAgent(id: string) {
     activeRef.current = id;
@@ -799,9 +845,10 @@ export default function Workspace() {
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden" onWheel={handleChatWheel}>
           <MessageScroller
             className="mx-auto min-h-0 w-full max-w-3xl flex-1"
+            viewportRef={scrollRef}
             label={`${activeAgent.name} thread`}
             busy={working}
             navigation={wide ? "rail" : undefined}
@@ -858,27 +905,26 @@ export default function Workspace() {
             </MessageGroup>
           </MessageScroller>
 
-          <div className="shrink-0 bg-background px-3 pb-3 pt-2 sm:px-6">
-            <div className="mx-auto w-full max-w-3xl">
-            {error ? <p className="mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
-            <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
-            <PromptInput
-              className="prompt-input"
-              value={draft}
-              onValueChange={setDraft}
-              onSubmit={(value) => void send(value)}
-              loading={Boolean(busy)}
-              onStop={() => {
-                if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
-              }}
-              aria-label={`Message ${activeAgent.name}`}
-              placeholder={`Message ${activeAgent.name}`}
-              labels={{ send: "Send message" }}
-              minRows={1}
-              maxRows={6}
-            />
-            </div>
-          </div>
+          {error ? <p className="chat-column mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
+          <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
+          <PromptInput
+            className="prompt-input chat-column chat-composer"
+            value={draft}
+            onValueChange={setDraft}
+            models={promptModels}
+            model={chatModel}
+            onModelChange={(value) => void changeModel(value)}
+            onSubmit={(value) => void send(value)}
+            loading={Boolean(busy)}
+            onStop={() => {
+              if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
+            }}
+            aria-label={`Message ${activeAgent.name}`}
+            placeholder={`Message ${activeAgent.name}`}
+            labels={{ send: "Send message", chooseModel: "Model" }}
+            minRows={1}
+            maxRows={6}
+          />
         </main>
       </div>
 
