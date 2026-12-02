@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
+import {
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FONT_WEIGHTS,
+  readTypography,
+  saveTypography,
+  stepTypography,
+  type FontWeight,
+  type TypographyPreferences,
+} from "./fontPrefs";
 import { Switch } from "@/components/motion/switch";
 import { Button } from "@/components/motion/button";
 import { Input } from "@/components/motion/input";
@@ -28,6 +38,40 @@ function context(value: number | null): string {
   return String(value);
 }
 
+const WEIGHT_NAMES: Record<FontWeight, string> = {
+  400: "Regular",
+  500: "Medium",
+  600: "Semibold",
+};
+
+function FontStepper({
+  label,
+  value,
+  min,
+  max,
+  format,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  format: (value: number) => string;
+  onChange: (direction: -1 | 1) => void;
+}) {
+  return (
+    <div className="font-stepper" role="group" aria-label={label}>
+      <button type="button" aria-label={`Decrease ${label}`} disabled={value <= min} onClick={() => onChange(-1)}>
+        −
+      </button>
+      <output aria-live="polite">{format(value)}</output>
+      <button type="button" aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => onChange(1)}>
+        +
+      </button>
+    </div>
+  );
+}
+
 function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => Promise<void> | void }) {
   const [name, setName] = useState(state.settings.general.name);
   const [timezone, setTimezone] = useState(state.settings.general.timezone);
@@ -36,6 +80,13 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [typography, setTypography] = useState<TypographyPreferences>(readTypography);
+
+  function changeTypography(field: "size" | "weight", direction: -1 | 1) {
+    const next = stepTypography(typography, field, direction);
+    setTypography(next);
+    saveTypography(next);
+  }
 
   useEffect(() => {
     setName(state.settings.general.name);
@@ -117,6 +168,37 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
               <option value="last">Last agent</option>
               <option value="settings">Settings</option>
             </select>
+          </div>
+        </section>
+        <section className="settings-section">
+          <div className="section-head"><h2>Reading</h2></div>
+          <div className="settings-row">
+            <div className="row-copy">
+              <div className="row-title">Text size</div>
+              <div className="row-help">Reading text across chats and settings. Saved on this device.</div>
+            </div>
+            <FontStepper
+              label="Text size"
+              value={typography.size}
+              min={FONT_SIZE_MIN}
+              max={FONT_SIZE_MAX}
+              format={(value) => `${value}px`}
+              onChange={(direction) => changeTypography("size", direction)}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="row-copy">
+              <div className="row-title">Text weight</div>
+              <div className="row-help">{WEIGHT_NAMES[typography.weight]} · saved on this device.</div>
+            </div>
+            <FontStepper
+              label="Text weight"
+              value={typography.weight}
+              min={FONT_WEIGHTS[0]}
+              max={FONT_WEIGHTS[FONT_WEIGHTS.length - 1]!}
+              format={(value) => String(value)}
+              onChange={(direction) => changeTypography("weight", direction)}
+            />
           </div>
         </section>
         <section className="settings-section">
@@ -458,7 +540,7 @@ export default function Settings() {
               <h1 className="text-2xl font-semibold tracking-tight">
                 {view === "general" ? "General" : view === "models" ? "Models" : view === "appearance" ? "Appearance" : "Memory"}
               </h1>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-sm text-muted-foreground">
                 {view === "general"
                   ? "App preferences for this deployment."
                   : view === "models"

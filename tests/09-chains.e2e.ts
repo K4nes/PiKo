@@ -85,6 +85,7 @@ test.describe('chains', () => {
     });
 
     await screen.getByRole('button', { name: 'Open Reviewer thread' }).click();
+    await screen.getByRole('button', { name: /step/ }).first().click();
     await expect(screen.getByTestId('tool-card').filter({ hasText: /already received/ })).toBeVisible();
   });
 

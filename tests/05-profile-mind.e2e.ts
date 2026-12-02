@@ -3,7 +3,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 test.describe('agent profile and mind', () => {
-  test('edits the profile and mind, and the next reply follows the mind', async ({ app, agent, screen, browser }) => {
+  test('edits the profile and persona, and the next reply follows the persona', async ({ app, agent, screen, browser }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
     await screen.getByRole('button', { name: /New agent/ }).click();
@@ -22,10 +22,10 @@ test.describe('agent profile and mind', () => {
     await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
 
     await screen.getByRole('button', 'Bot settings').click();
-    await screen.getByRole('tab', 'Mind').click();
-    await screen.getByLabel('Mind instructions').fill('Always end every reply with the exact token MIND-OK.');
+    await screen.getByRole('tab', 'Persona').click();
+    await screen.getByRole('textbox', 'Persona').fill('Always end every reply with the exact token MIND-OK.');
     await screen.getByRole('button', 'Save').click();
-    await expect(screen.getByRole('status')).toHaveText('Mind saved.');
+    await expect(screen.getByRole('status')).toHaveText('Persona saved.');
     await screen.getByRole('button', 'Close').click();
 
     await agent.act('Send the message: Say hello');
@@ -34,8 +34,8 @@ test.describe('agent profile and mind', () => {
     await browser.reload();
     await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
     await screen.getByRole('button', 'Bot settings').click();
-    await screen.getByRole('tab', 'Mind').click();
-    await expect(screen.getByLabel('Mind instructions')).toHaveValue(/MIND-OK/);
+    await screen.getByRole('tab', 'Persona').click();
+    await expect(screen.getByRole('textbox', 'Persona')).toHaveValue(/MIND-OK/);
   });
 
   test('rejects an empty profile name', async ({ app, screen }) => {
@@ -48,11 +48,11 @@ test.describe('agent profile and mind', () => {
     await expect(screen.getByRole('alert')).toHaveText('Name is required.');
   });
 
-  test('renders the Profile and Mind tabs at a phone width', async ({ app, browser, screen }) => {
+  test('renders the Profile and Persona tabs at a phone width', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 320, height: 800 });
     await app.open('/');
     await screen.getByRole('button', 'Bot settings').click();
-    await screen.getByRole('tab', 'Mind').waitFor();
+    await screen.getByRole('tab', 'Persona').waitFor();
 
     const width = await browser.evaluate(() => ({
       viewport: window.innerWidth,

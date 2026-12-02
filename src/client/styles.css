@@ -97,13 +97,15 @@
   --radius-pill: 999px;
   --font-sans: Geist, ui-sans-serif, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
-  --text-2xs: 10px;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-lg: 16px;
-  --text-xl: 20px;
-  --text-2xl: 28px;
+  --reading-size: 16px;
+  --reading-weight: 400;
+  --text-2xs: max(10px, calc(var(--reading-size) - 6px));
+  --text-xs: max(11px, calc(var(--reading-size) - 4px));
+  --text-sm: max(12px, calc(var(--reading-size) - 2px));
+  --text-md: max(13px, calc(var(--reading-size) - 1px));
+  --text-lg: max(16px, calc(var(--reading-size) + 2px));
+  --text-xl: max(20px, calc(var(--reading-size) + 6px));
+  --text-2xl: max(28px, calc(var(--reading-size) + 12px));
   color-scheme: dark;
   --border-strong: oklch(15% 0 0 / 0.12);
   --neon: oklch(80% 0.22 145);
@@ -2465,6 +2467,109 @@ button {
   }
 }
 
+.reading-prose {
+  font-size: var(--reading-size);
+  font-weight: var(--reading-weight);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.settings-content .row-help,
+.settings-content .empty-section,
+.settings-content .memory-text,
+.settings-content .form-message {
+  font-weight: var(--reading-weight);
+}
+
+.prompt-input {
+  position: relative;
+  min-height: 52px;
+  padding: 9px 11px;
+}
+
+.prompt-input textarea {
+  min-height: 32px;
+  padding: 2px 48px 2px 2px;
+  font-size: var(--reading-size);
+  font-weight: var(--reading-weight);
+  line-height: 1.65;
+}
+
+.prompt-input > div:last-child {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  margin-top: 0;
+  min-height: 0;
+}
+
 .prompt-input textarea:focus-visible {
   outline: none;
+}
+
+.persona-editor {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  padding: 6px 2px 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--reading-size);
+  font-weight: var(--reading-weight);
+  line-height: 1.65;
+  resize: none;
+  outline: none;
+}
+
+.persona-editor::placeholder {
+  color: var(--color-muted);
+}
+
+.bot-settings-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline: 4px;
+}
+
+.font-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+}
+
+.font-stepper button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-muted);
+}
+
+.font-stepper button:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.font-stepper button:disabled {
+  opacity: 0.4;
+}
+
+.font-stepper output {
+  min-width: 3rem;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
 }

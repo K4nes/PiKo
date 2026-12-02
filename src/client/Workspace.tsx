@@ -154,16 +154,16 @@ function AgentRow({
       <AgentFace agent={agent} size={30} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="truncate text-xs font-medium text-foreground">{agent.name}</span>
+          <span className="truncate text-sm font-medium text-foreground">{agent.name}</span>
           {agent.state === "working" || agent.state === "queued" ? (
-            <span className="ml-auto text-[10px] text-muted-foreground">{time(Date.now())}</span>
+            <span className="ml-auto text-[11px] text-muted-foreground">{time(Date.now())}</span>
           ) : null}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5">
           <span
             className={`size-1.5 rounded-full ${agent.state === "working" ? "animate-pulse bg-success" : agent.state === "queued" ? "bg-warning" : "bg-muted-foreground/50"}`}
           />
-          <span className="truncate text-[11px] text-muted-foreground">{agent.task ?? (agent.lead ? "Lead" : agent.purpose || "Idle")}</span>
+          <span className="truncate text-xs text-muted-foreground">{agent.task ?? (agent.lead ? "Lead" : agent.purpose || "Idle")}</span>
         </span>
       </span>
     </Button>
@@ -373,6 +373,25 @@ function ResultCard({ entry }: { entry: Entry }) {
   );
 }
 
+function friendlyError(raw: string): string {
+  const status = raw.match(/\b(4\d{2}|5\d{2})\b/)?.[1];
+  const lower = raw.toLowerCase();
+  if (status === "429" || lower.includes("rate limit") || lower.includes("rate_limit")) {
+    return "Model request failed: the provider is rate-limiting requests. Try again in a moment, or add your own API key.";
+  }
+  if (status === "401" || status === "403") {
+    return "Model request failed: the provider rejected the API key. Check the key in Settings, then retry.";
+  }
+  if (status === "404") {
+    return "Model request failed: the selected model is not available from this provider.";
+  }
+  if (lower.includes("context length") || lower.includes("too many tokens")) {
+    return "Model request failed: this conversation is too long for the selected model.";
+  }
+  if (status) return `Model request failed (${status}). Try again in a moment.`;
+  return "Model request failed. Try again in a moment.";
+}
+
 function AvatarForMessage({ agent }: { agent: Agent }) {
   return <AgentFace agent={agent} size={26} />;
 }
@@ -392,7 +411,7 @@ function PersistedEntry({
       <Message from="user">
         <MessageContent>
           <MessageBubble variant={from ? "tint" : "soft"} animateIn data-testid={from ? "task-message" : undefined}>
-            <MessageBubbleContent>
+            <MessageBubbleContent className="reading-prose">
               {from ? <span className="mb-1 block text-[10px] uppercase tracking-[0.14em] opacity-70">Task from {from}</span> : null}
               <span className="whitespace-pre-wrap">{String(entry.data.text ?? "")}</span>
             </MessageBubbleContent>
@@ -409,7 +428,7 @@ function PersistedEntry({
         <AvatarForMessage agent={activeAgent} />
         <MessageContent>
           <StreamingResponse status="complete" copyText={text}>
-            <div data-testid="assistant-bubble"><Markdown>{text}</Markdown></div>
+            <div className="reading-prose" data-testid="assistant-bubble"><Markdown>{text}</Markdown></div>
           </StreamingResponse>
         </MessageContent>
       </Message>
@@ -441,8 +460,8 @@ function PersistedEntry({
       <Message from="assistant">
         <AvatarForMessage agent={activeAgent} />
         <MessageContent>
-          <div className="w-full max-w-[560px] rounded-2xl border border-destructive/50 bg-destructive/10 p-3.5 text-sm leading-6 text-destructive" role="alert">
-            {String(entry.data.text ?? "Something went wrong.")}
+          <div className="reading-prose w-full max-w-[560px] min-w-0 overflow-hidden break-words rounded-2xl border border-destructive/50 bg-destructive/10 p-3.5 text-destructive" role="alert">
+            {friendlyError(String(entry.data.text ?? "Something went wrong."))}
           </div>
         </MessageContent>
       </Message>
@@ -464,8 +483,6 @@ function ActivityBlock({ entries, live }: { entries: Entry[]; live?: boolean }) 
           items={items}
           status={live ? "working" : "complete"}
           duration={Math.max(0, (entries.at(-1)?.createdAt ?? 0) - (entries[0]?.createdAt ?? 0)) / 1000}
-          defaultOpen
-          collapseOnComplete={false}
           maxHeight={220}
           summary={`${items.length} ${items.length === 1 ? "step" : "steps"}`}
           className="max-w-[560px]"
@@ -784,7 +801,7 @@ export default function Workspace() {
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <MessageScroller
-            className="min-h-0 flex-1"
+            className="mx-auto min-h-0 w-full max-w-3xl flex-1"
             label={`${activeAgent.name} thread`}
             busy={working}
             navigation={wide ? "rail" : undefined}
@@ -824,7 +841,7 @@ export default function Workspace() {
                   <AvatarForMessage agent={activeAgent} />
                   <MessageContent className="w-full">
                     <StreamingResponse status="streaming" copyText={liveText} showActions={false} className="max-w-[560px]">
-                      <div data-testid="assistant-bubble"><Markdown>{liveText}</Markdown></div>
+                      <div className="reading-prose" data-testid="assistant-bubble"><Markdown>{liveText}</Markdown></div>
                     </StreamingResponse>
                   </MessageContent>
                 </Message>
@@ -833,17 +850,17 @@ export default function Workspace() {
                 <div className="grid min-h-60 flex-1 place-items-center text-center">
                   <div className="flex flex-col items-center">
                     <AgentFace agent={activeAgent} size={64} />
-                    <h1 className="mt-4 text-sm font-medium">Start with {activeAgent.name}</h1>
-                    <p className="mt-1 text-xs text-muted-foreground">Ask a question, set a task, or ask for a specialist agent.</p>
+                    <h1 className="mt-4 text-base font-medium">Start with {activeAgent.name}</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">Ask a question, set a task, or ask for a specialist agent.</p>
                   </div>
                 </div>
               ) : null}
             </MessageGroup>
           </MessageScroller>
 
-          <div className="shrink-0 border-t border-border bg-background px-3 pb-3 pt-2 sm:px-6">
+          <div className="shrink-0 bg-background px-3 pb-3 pt-2 sm:px-6">
             <div className="mx-auto w-full max-w-3xl">
-            {error ? <p className="mb-2 text-xs text-destructive" role="alert">{error}</p> : null}
+            {error ? <p className="mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
             <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
             <PromptInput
               className="prompt-input"

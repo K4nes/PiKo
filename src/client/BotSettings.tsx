@@ -1,6 +1,7 @@
 import { SKIN_NAMES, SKINS } from "boopface";
-import { Box, Circle, Layers, Square, Sparkles, Wrench, X } from "lucide-react";
+import { Box, Circle, Layers, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Textarea } from "@ui-sdk/react/textarea";
 import type { Agent, AppState, FaceShape } from "../shared/types";
 import { updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
@@ -12,7 +13,7 @@ import { Input } from "@/components/motion/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/motion/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/motion/tabs";
 
-type Tab = "profile" | "mind" | "skills" | "memory";
+type Tab = "profile" | "persona" | "memory";
 
 const SHAPES: { value: FaceShape; label: string; icon: typeof Circle }[] = [
   { value: "flat", label: "Flat", icon: Layers },
@@ -92,9 +93,9 @@ export function BotSettings({
     setError(null);
     setMessage(null);
     try {
-      if (tab === "mind") {
+      if (tab === "persona") {
         await updateAgent(agent.id, { instructions });
-        setMessage("Mind saved.");
+        setMessage("Persona saved.");
       } else {
         const [providerId, modelId] = model.split("|");
         await updateAgent(agent.id, {
@@ -154,14 +155,13 @@ export function BotSettings({
 
       <div className="flex min-h-0 flex-1 flex-col px-5">
         <Tabs value={tab} onValueChange={setTab} variant="segment" className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="mt-4">
+          <TabsList className="mt-4" wrapperClassName="text-center">
             <TabsTrigger value="profile">Profile</TabsTrigger>
-            <TabsTrigger value="mind">Mind</TabsTrigger>
-            <TabsTrigger value="skills">Skills</TabsTrigger>
+            <TabsTrigger value="persona">Persona</TabsTrigger>
             <TabsTrigger value="memory">Memory</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="profile" className="min-h-0 flex-1 overflow-y-auto pb-5">
+          <TabsContent value="profile" className="bot-settings-scroll min-h-0 flex-1 pb-5">
             <div className="flex flex-col items-center pb-5 pt-1">
               <AgentFace agent={previewAgent} size={104} />
             </div>
@@ -190,19 +190,27 @@ export function BotSettings({
               <div className="grid gap-2">
                 <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Shape</span>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Avatar shape">
-                  {SHAPES.map(({ value, label, icon: Icon }) => (
-                    <Button
-                      key={value}
-                      size="sm"
-                      variant={shape === value ? "secondary" : "outline"}
-                      aria-label={`Shape ${label}`}
-                      aria-pressed={shape === value}
-                      onClick={() => setShape(value)}
-                    >
-                      <Icon className="size-3.5" />
-                      {label}
-                    </Button>
-                  ))}
+                  {SHAPES.map(({ value, label, icon: Icon }) => {
+                    const selected = shape === value;
+                    return (
+                      <Button
+                        key={value}
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Shape ${label}`}
+                        aria-pressed={selected}
+                        onClick={() => setShape(value)}
+                        style={
+                          selected
+                            ? { borderColor: "var(--color-accent)", background: "var(--color-accent-soft)", color: "var(--color-accent)" }
+                            : { borderColor: "var(--color-border-strong)", background: "var(--card)", color: "var(--foreground)" }
+                        }
+                      >
+                        <Icon className="size-3.5" />
+                        {label}
+                      </Button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -243,37 +251,19 @@ export function BotSettings({
             </div>
           </TabsContent>
 
-          <TabsContent value="mind" className="min-h-0 flex-1 overflow-y-auto pb-5">
-            <label className="grid h-full gap-2 text-sm text-muted-foreground">
-              <span>Instructions</span>
-              <textarea
-                aria-label="Mind instructions"
-                className="min-h-[360px] w-full resize-y rounded-xl border border-border bg-background p-3 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring"
-                placeholder="How this agent thinks, decides and writes."
+          <TabsContent value="persona" className="bot-settings-scroll min-h-0 flex-1 pb-5">
+            <div className="flex min-h-[420px] flex-col">
+              <Textarea
+                aria-label="Persona"
+                className="persona-editor"
+                placeholder="How this bot thinks, decides and writes."
                 value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
+                onValueChange={setInstructions}
               />
-            </label>
-          </TabsContent>
-
-          <TabsContent value="skills" className="min-h-0 flex-1 overflow-y-auto pb-5">
-            <div className="grid gap-2">
-              {agent.skills.map((skill) => (
-                <div key={skill.name} className="flex gap-3 rounded-xl border border-border bg-card p-3">
-                  <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                    {skill.name === "create_agent" ? <Sparkles className="size-3.5" /> : <Wrench className="size-3.5" />}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-mono text-xs text-foreground">{skill.name}</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{skill.description}</p>
-                    {skill.leadOnly ? <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground/70">Lead only</p> : null}
-                  </div>
-                </div>
-              ))}
             </div>
           </TabsContent>
 
-          <TabsContent value="memory" className="min-h-0 flex-1 overflow-y-auto pb-5">
+          <TabsContent value="memory" className="bot-settings-scroll min-h-0 flex-1 pb-5">
             <MemoryList
               facts={state.memory.filter((fact) => fact.agentId === agent.id)}
               onChanged={onSaved}
@@ -284,16 +274,16 @@ export function BotSettings({
       </div>
 
       <div className="flex min-h-14 items-center justify-between gap-3 border-t border-border px-5 py-3">
-        {tab === "skills" ? (
-          <span className="text-xs text-muted-foreground">Available to this bot.</span>
-        ) : error ? (
+        {error ? (
           <span className="text-xs text-destructive" role="alert">{error}</span>
         ) : message ? (
           <span className="text-xs text-muted-foreground" role="status">{message}</span>
         ) : (
-          <span className="text-xs text-muted-foreground">Changes save to this bot.</span>
+          <span className="text-xs text-muted-foreground">
+            {tab === "memory" ? "Changes save directly." : "Changes save to this bot."}
+          </span>
         )}
-        {tab === "skills" ? null : (
+        {tab === "memory" ? null : (
           <Button size="sm" disabled={busy} onClick={() => void save()}>
             Save
           </Button>

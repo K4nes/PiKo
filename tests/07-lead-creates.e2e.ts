@@ -13,6 +13,7 @@ test.describe('lead creates agents', () => {
     await screen.getByRole('button', 'Send message').click();
 
     await screen.getByRole('button', { name: /^Research/ }).waitFor();
+    await screen.getByRole('button', { name: /step/ }).first().click();
     await expect(screen.getByTestId('tool-card').first()).toContainText('create_agent');
     await screen.getByRole('button', { name: /^Research/ }).click();
     await expect(screen.getByText('Start with Research')).toBeVisible();

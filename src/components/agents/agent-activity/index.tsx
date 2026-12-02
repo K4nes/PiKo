@@ -150,7 +150,7 @@ export function AgentActivity({
       previous === "working" && next === "complete" ? !collapseOnComplete : undefined,
   });
   const working = status === "working";
-  const expanded = working || currentOpen;
+  const expanded = currentOpen;
   const contentType = items.length
     ? getContentType(items)
     : (initialContentType ?? "mixed");
@@ -196,14 +196,27 @@ export function AgentActivity({
       className={cn("w-full text-sm", className)}
     >
       {working ? (
-        <div
-          id={triggerId}
-          role="status"
-          className="flex h-7 min-w-0 items-center text-muted-foreground"
-        >
-          {renderWorkingStatus
-            ? renderWorkingStatus({ label: liveLabel, duration })
-            : <ThinkingShimmer>{liveLabel}</ThinkingShimmer>}
+        <div role="status" className="flex h-7 min-w-0 items-center text-muted-foreground">
+          <button
+            id={triggerId}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            onClick={toggle}
+            className="group flex h-7 min-w-0 items-center gap-1.5 rounded-full text-left font-medium outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            {renderWorkingStatus
+              ? renderWorkingStatus({ label: liveLabel, duration })
+              : <ThinkingShimmer>{liveLabel}</ThinkingShimmer>}
+            <motion.span
+              aria-hidden="true"
+              animate={{ rotate: expanded ? 180 : 0 }}
+              transition={reduce ? { duration: 0 } : SPRING_SWAP}
+              className="inline-flex shrink-0 text-muted-foreground/70 group-hover:text-foreground"
+            >
+              <ChevronDown className="size-3.5" />
+            </motion.span>
+          </button>
         </div>
       ) : (
         <button
