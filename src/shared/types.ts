@@ -5,22 +5,36 @@ export type AuthUser = {
 
 export type AgentState = "idle" | "working" | "queued" | "waiting";
 
+export type FaceShape = "flat" | "soft" | "round" | "squared" | "3d";
+
+export type AgentSkill = {
+  name: string;
+  description: string;
+  leadOnly?: boolean;
+};
+
 export type Agent = {
   id: string;
   name: string;
   purpose: string;
   instructions: string;
   avatar: string;
+  faceShape: FaceShape;
+  faceColor: string;
+  eyeColor: string;
+  skin: string | null;
   lead: boolean;
   modelProvider: string | null;
   modelId: string | null;
   state: AgentState;
   task: string | null;
+  skills: AgentSkill[];
 };
 
 export type EntryKind =
   | "user"
   | "assistant"
+  | "reasoning"
   | "tool"
   | "handoff"
   | "result"

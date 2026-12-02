@@ -21,26 +21,29 @@ test.describe('agent memory', () => {
     await agent.act('Send the message: Use recall to find the launch code. Reply with the code only.');
     await expect(screen.getByTestId('assistant-bubble').last()).toContainText('ORANGE-7');
 
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Memory').click();
     await expect(screen.getByTestId('memory-fact')).toContainText('ORANGE-7');
     await screen.getByRole('button', 'Close').click();
+    await screen.getByRole('dialog').waitFor({ state: 'hidden' });
 
     await createAgent(screen, 'Inbox');
     await screen.getByRole('button', { name: /Inbox/ }).click();
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Memory').click();
     await expect(screen.getByText('This agent has not stored anything.')).toBeVisible();
     await screen.getByRole('button', 'Close').click();
+    await screen.getByRole('dialog').waitFor({ state: 'hidden' });
 
     await screen.getByRole('button', { name: /Research/ }).click();
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Memory').click();
     await screen.getByRole('button', 'Edit fact').click();
     await screen.getByLabel('Fact text').fill('The launch code is BLUE-9.');
     await screen.getByRole('button', 'Save fact').click();
     await expect(screen.getByTestId('memory-fact')).toContainText('BLUE-9');
     await screen.getByRole('button', 'Close').click();
+    await screen.getByRole('dialog').waitFor({ state: 'hidden' });
 
     await browser.reload();
     await app.open('/settings/memory');

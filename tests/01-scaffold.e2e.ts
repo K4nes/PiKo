@@ -34,6 +34,6 @@ test.describe('access shell', () => {
     await app.open('/');
     await screen.getByTestId('app-shell').waitFor();
 
-    await expect(screen.getByText('Search agents')).toBeVisible();
+    await expect(screen.getByLabel('Search agents')).toBeVisible();
   });
 });

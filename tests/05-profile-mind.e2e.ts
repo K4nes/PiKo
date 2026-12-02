@@ -13,7 +13,7 @@ test.describe('agent profile and mind', () => {
     await screen.getByRole('button', { name: /Research/ }).click();
     await screen.getByLabel('Message Research').waitFor();
 
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByLabel('Agent name').fill('Research Lab');
     await screen.getByLabel('Agent purpose').fill('Finds and checks sources');
     await screen.getByRole('button', 'Save').click();
@@ -21,7 +21,7 @@ test.describe('agent profile and mind', () => {
     await screen.getByRole('button', 'Close').click();
     await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
 
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Mind').click();
     await screen.getByLabel('Mind instructions').fill('Always end every reply with the exact token MIND-OK.');
     await screen.getByRole('button', 'Save').click();
@@ -33,7 +33,7 @@ test.describe('agent profile and mind', () => {
 
     await browser.reload();
     await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Mind').click();
     await expect(screen.getByLabel('Mind instructions')).toHaveValue(/MIND-OK/);
   });
@@ -41,7 +41,7 @@ test.describe('agent profile and mind', () => {
   test('rejects an empty profile name', async ({ app, screen }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByLabel('Agent name').fill('');
     await screen.getByRole('button', 'Save').click();
 
@@ -51,7 +51,7 @@ test.describe('agent profile and mind', () => {
   test('renders the Profile and Mind tabs at a phone width', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 320, height: 800 });
     await app.open('/');
-    await screen.getByRole('button', 'Agent settings').click();
+    await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Mind').waitFor();
 
     const width = await browser.evaluate(() => ({

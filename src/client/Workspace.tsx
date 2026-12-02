@@ -1,0 +1,886 @@
+import {
+  Bot,
+  ChevronUp,
+  LogOut,
+  Menu,
+  Plus,
+  Search,
+  Settings as SettingsIcon,
+  Wrench,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { Agent, AppState, Entry, Task } from "../shared/types";
+import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearance } from "./api";
+import { AgentFace } from "./AgentFace";
+import { BotSettings } from "./BotSettings";
+import { NewAgent } from "./NewAgent";
+import { Button } from "@/components/motion/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/motion/dropdown-menu";
+import { Drawer } from "@/components/motion/drawer";
+import { Input } from "@/components/motion/input";
+import { AgentActivity, type AgentActivityItem } from "@/components/agents/agent-activity";
+import { AgentProgress } from "@/components/agents/loading-states/agent-progress";
+import { ThinkingShimmer } from "@/components/agents/loading-states/thinking-shimmer";
+import { Message, MessageContent, MessageGroup } from "@/components/agents/message";
+import { MessageBubble, MessageBubbleContent } from "@/components/agents/message-bubble";
+import { MessageScroller } from "@/components/agents/message-scroller";
+import { PromptInput } from "@/components/agents/prompt-input";
+import { StreamingResponse } from "@/components/agents/streaming-response";
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return matches;
+}
+
+function useElapsed(active: boolean): number {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setElapsed(0);
+      return;
+    }
+    const started = performance.now();
+    const timer = window.setInterval(() => setElapsed((performance.now() - started) / 1000), 500);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return elapsed;
+}
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function time(value: number): string {
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(value);
+}
+
+function UserAvatar({ name, size = 28 }: { name: string; size?: number }) {
+  return (
+    <span
+      className="grid shrink-0 place-items-center rounded-full bg-muted font-medium text-muted-foreground"
+      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.36)) }}
+      aria-hidden="true"
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+function AccountMenu({
+  user,
+  compact = false,
+  onSettings,
+}: {
+  user: AppState["user"];
+  compact?: boolean;
+  onSettings: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-xl p-2 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Account menu"
+        >
+          <UserAvatar name={user.name} size={compact ? 26 : 30} />
+          {compact ? null : (
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium text-foreground">{user.name}</span>
+              <span className="block truncate text-[11px] text-muted-foreground">{user.email}</span>
+            </span>
+          )}
+          {compact ? null : <ChevronUp className="size-3.5 text-muted-foreground" />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-64">
+        <DropdownMenuLabel>
+          <span className="block text-xs font-medium text-foreground">{user.name}</span>
+          <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">{user.email}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSettings}>
+          <SettingsIcon aria-hidden="true" className="size-3.5" />
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem tone="destructive" onSelect={() => void signOut()}>
+          <LogOut aria-hidden="true" className="size-3.5" />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AgentRow({
+  agent,
+  selected,
+  onSelect,
+}: {
+  agent: Agent;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      className={`h-auto w-full justify-start gap-2.5 rounded-xl px-2 py-2 text-left ${selected ? "bg-muted text-foreground" : ""}`}
+      aria-pressed={selected}
+      aria-label={`${agent.name} ${agent.state === "idle" ? "Idle" : agent.state === "working" ? "Working" : agent.state === "queued" ? "Queued" : "Waiting"}`}
+      onClick={onSelect}
+    >
+      <AgentFace agent={agent} size={30} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-xs font-medium text-foreground">{agent.name}</span>
+          {agent.state === "working" || agent.state === "queued" ? (
+            <span className="ml-auto text-[10px] text-muted-foreground">{time(Date.now())}</span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5">
+          <span
+            className={`size-1.5 rounded-full ${agent.state === "working" ? "animate-pulse bg-success" : agent.state === "queued" ? "bg-warning" : "bg-muted-foreground/50"}`}
+          />
+          <span className="truncate text-[11px] text-muted-foreground">{agent.task ?? (agent.lead ? "Lead" : agent.purpose || "Idle")}</span>
+        </span>
+      </span>
+    </Button>
+  );
+}
+
+function ChainBar({
+  state,
+  onOpen,
+  onChanged,
+}: {
+  state: AppState;
+  onOpen: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const chain = useMemo(() => {
+    const withChildren = state.tasks.filter((task) =>
+      state.tasks.some((child) => child.rootTaskId === task.rootTaskId && child.id !== task.id),
+    );
+    const latest = withChildren
+      .filter((task) => !task.parentTaskId)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!latest) return null;
+    return {
+      root: latest,
+      tasks: state.tasks.filter((task) => task.rootTaskId === latest.rootTaskId),
+    };
+  }, [state.tasks]);
+  if (!chain) return null;
+
+  const active = chain.tasks.find((task) => task.status === "running")
+    ?? chain.tasks.find((task) => task.status === "queued");
+  const failed = chain.tasks.find((task) => task.status === "failed");
+  const stopped = chain.tasks.every((task) => task.status === "stopped" || task.status === "done")
+    && chain.tasks.some((task) => task.status === "stopped");
+  const recipients = [...new Map(
+    chain.tasks
+      .filter((task) => task.callerAgentId)
+      .map((task) => {
+        const agent = state.agents.find((item) => item.id === task.recipientAgentId);
+        return [task.recipientAgentId, agent] as const;
+      })
+      .filter(([, agent]) => Boolean(agent)),
+  ).values()].filter((agent): agent is Agent => Boolean(agent));
+  const recipient = active ? state.agents.find((agent) => agent.id === active.recipientAgentId) : undefined;
+  const label = failed
+    ? `Branch failed at ${state.agents.find((agent) => agent.id === failed.recipientAgentId)?.name ?? "agent"}`
+    : stopped
+      ? "Chain stopped"
+      : active
+        ? `${recipient?.name ?? "Agent"} is ${active.status === "running" ? "working" : "queued"}`
+        : "Chain complete";
+
+  return (
+    <div
+      className="mb-2 flex min-h-9 flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
+      data-testid="chain-bar"
+      data-failed={failed ? "yes" : "no"}
+    >
+      <span className={`size-1.5 rounded-full ${active ? "animate-pulse bg-primary" : "bg-muted-foreground/40"}`} />
+      <span className="truncate">{label}</span>
+      <span className="flex flex-wrap gap-1">
+        {recipients.map((agent) => (
+          <button
+            key={agent.id}
+            type="button"
+            className="rounded-md px-1.5 py-0.5 text-muted-foreground underline-offset-2 hover:bg-muted hover:text-foreground"
+            aria-label={`Open ${agent.name} thread`}
+            onClick={() => onOpen(agent.id)}
+          >
+            {agent.name}
+          </button>
+        ))}
+      </span>
+      {active ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ml-auto h-7 px-2 text-xs"
+          aria-label="Stop chain"
+          onClick={() => void stopChain(chain.root.rootTaskId).then(onChanged)}
+        >
+          Stop
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function Markdown({ children }: { children: string }) {
+  return (
+    <div className="md-content text-sm leading-6 text-foreground">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ children: value, ...props }) => (
+            <a {...props} target="_blank" rel="noreferrer noopener" className="text-primary underline underline-offset-2">
+              {value}
+            </a>
+          ),
+          p: ({ children: value }) => <p className="mb-2 last:mb-0">{value}</p>,
+          ul: ({ children: value }) => <ul className="mb-2 list-disc pl-5 last:mb-0">{value}</ul>,
+          ol: ({ children: value }) => <ol className="mb-2 list-decimal pl-5 last:mb-0">{value}</ol>,
+          li: ({ children: value }) => <li className="mb-0.5">{value}</li>,
+          code: ({ children: value, className }) =>
+            className ? (
+              <code className={className}>{value}</code>
+            ) : (
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{value}</code>
+            ),
+          pre: ({ children: value }) => (
+            <pre className="mb-2 overflow-x-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-5 last:mb-0">{value}</pre>
+          ),
+          h1: ({ children: value }) => <h1 className="mb-2 text-base font-semibold">{value}</h1>,
+          h2: ({ children: value }) => <h2 className="mb-2 text-sm font-semibold">{value}</h2>,
+          h3: ({ children: value }) => <h3 className="mb-1.5 text-sm font-medium">{value}</h3>,
+          blockquote: ({ children: value }) => <blockquote className="mb-2 border-l-2 border-border pl-3 text-muted-foreground last:mb-0">{value}</blockquote>,
+          table: ({ children: value }) => <div className="mb-2 overflow-x-auto"><table className="w-full border-collapse text-xs">{value}</table></div>,
+          th: ({ children: value }) => <th className="border-b border-border px-2 py-1 text-left font-medium">{value}</th>,
+          td: ({ children: value }) => <td className="border-b border-border/60 px-2 py-1">{value}</td>,
+        }}
+      >
+        {children}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+function activityItems(entries: Entry[]): AgentActivityItem[] {
+  const items: AgentActivityItem[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "reasoning") {
+      const text = String(entry.data.text ?? "").trim();
+      if (text) items.push({ id: entry.id, type: "text", content: text });
+    } else if (entry.kind === "tool") {
+      const name = String(entry.data.name ?? "tool");
+      const args = String(entry.data.arguments ?? "").trim();
+      const content = String(entry.data.content ?? "").trim();
+      const isError = entry.data.isError === true;
+      items.push({
+        id: entry.id,
+        type: "trace",
+        kind: "run",
+        label: name,
+        detail: `${args}${content ? `\n${content}` : ""}${isError ? "\nFailed" : ""}`,
+        icon: <Wrench className="size-3" />,
+      });
+    }
+  }
+  return items;
+}
+
+type ChatBlock =
+  | { kind: "entries"; key: string; entries: Entry[] }
+  | { kind: "activity"; key: string; entries: Entry[] };
+
+function chatBlocks(entries: Entry[]): ChatBlock[] {
+  const blocks: ChatBlock[] = [];
+  let activity: Entry[] = [];
+  const flush = () => {
+    if (!activity.length) return;
+    blocks.push({ kind: "activity", key: `activity-${activity[0]!.id}`, entries: activity });
+    activity = [];
+  };
+  for (const entry of entries) {
+    if (entry.kind === "reasoning" || entry.kind === "tool") {
+      activity.push(entry);
+      continue;
+    }
+    flush();
+    if (entry.kind === "assistant" && !String(entry.data.text ?? "").trim()) continue;
+    blocks.push({ kind: "entries", key: entry.id, entries: [entry] });
+  }
+  flush();
+  return blocks;
+}
+
+function HandoffCard({ entry, task, agent }: { entry: Entry; task?: Task; agent?: Agent }) {
+  const toName = String(entry.data.toName ?? "agent");
+  const instruction = String(entry.data.instruction ?? "");
+  const status = task?.status ?? String(entry.data.status ?? "queued");
+  const label =
+    status === "running" ? "Working" : status === "queued" ? "Queued" : status === "done" ? "Done" : status === "failed" ? "Failed" : status === "stopped" ? "Stopped" : "Queued";
+  return (
+    <div className="w-full max-w-[560px] rounded-2xl border border-border bg-card p-3.5" data-testid="handoff-card" data-status={status}>
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {agent ? <AgentFace agent={agent} size={20} /> : null}
+        <span className="font-medium text-foreground">{agent?.name ?? "Agent"}</span>
+        <span>→</span>
+        <span className="font-medium text-foreground">{toName}</span>
+        <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wider">{label}</span>
+      </div>
+      <p className="mt-2 text-sm leading-6 text-foreground">{instruction}</p>
+    </div>
+  );
+}
+
+function ResultCard({ entry }: { entry: Entry }) {
+  const from = String(entry.data.from ?? "agent");
+  const text = String(entry.data.text ?? "");
+  const isError = entry.data.error === true;
+  return (
+    <div className={`w-full max-w-[560px] rounded-2xl border p-3.5 ${isError ? "border-destructive/50 bg-destructive/10" : "border-border bg-card"}`} data-testid="result-card" data-error={isError ? "yes" : "no"}>
+      <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Result from {from}</p>
+      <p className="mt-1.5 text-sm leading-6 text-foreground">{text}</p>
+    </div>
+  );
+}
+
+function AvatarForMessage({ agent }: { agent: Agent }) {
+  return <AgentFace agent={agent} size={26} />;
+}
+
+function PersistedEntry({
+  entry,
+  state,
+  activeAgent,
+}: {
+  entry: Entry;
+  state: AppState;
+  activeAgent: Agent;
+}) {
+  if (entry.kind === "user") {
+    const from = typeof entry.data.from === "string" ? entry.data.from : "";
+    return (
+      <Message from="user">
+        <MessageContent>
+          <MessageBubble variant={from ? "tint" : "soft"} animateIn data-testid={from ? "task-message" : undefined}>
+            <MessageBubbleContent>
+              {from ? <span className="mb-1 block text-[10px] uppercase tracking-[0.14em] opacity-70">Task from {from}</span> : null}
+              <span className="whitespace-pre-wrap">{String(entry.data.text ?? "")}</span>
+            </MessageBubbleContent>
+          </MessageBubble>
+        </MessageContent>
+      </Message>
+    );
+  }
+  if (entry.kind === "assistant") {
+    const text = String(entry.data.text ?? "");
+    if (!text) return null;
+    return (
+      <Message from="assistant">
+        <AvatarForMessage agent={activeAgent} />
+        <MessageContent>
+          <StreamingResponse status="complete" copyText={text}>
+            <div data-testid="assistant-bubble"><Markdown>{text}</Markdown></div>
+          </StreamingResponse>
+        </MessageContent>
+      </Message>
+    );
+  }
+  if (entry.kind === "handoff") {
+    const task = state.tasks.find((item) => item.id === entry.data.taskId);
+    return (
+      <Message from="assistant">
+        <AvatarForMessage agent={activeAgent} />
+        <MessageContent>
+          <HandoffCard entry={entry} task={task} agent={activeAgent} />
+        </MessageContent>
+      </Message>
+    );
+  }
+  if (entry.kind === "result") {
+    return (
+      <Message from="assistant">
+        <AvatarForMessage agent={activeAgent} />
+        <MessageContent>
+          <ResultCard entry={entry} />
+        </MessageContent>
+      </Message>
+    );
+  }
+  if (entry.kind === "error") {
+    return (
+      <Message from="assistant">
+        <AvatarForMessage agent={activeAgent} />
+        <MessageContent>
+          <div className="w-full max-w-[560px] rounded-2xl border border-destructive/50 bg-destructive/10 p-3.5 text-sm leading-6 text-destructive" role="alert">
+            {String(entry.data.text ?? "Something went wrong.")}
+          </div>
+        </MessageContent>
+      </Message>
+    );
+  }
+  if (entry.kind === "system") {
+    return <div className="py-1 text-center text-[11px] text-muted-foreground">{String(entry.data.text ?? "")}</div>;
+  }
+  return null;
+}
+
+function ActivityBlock({ entries, live }: { entries: Entry[]; live?: boolean }) {
+  const items = activityItems(entries);
+  if (!items.length) return null;
+  return (
+    <Message from="assistant">
+      <MessageContent className="w-full">
+        <AgentActivity
+          items={items}
+          status={live ? "working" : "complete"}
+          duration={Math.max(0, (entries.at(-1)?.createdAt ?? 0) - (entries[0]?.createdAt ?? 0)) / 1000}
+          defaultOpen
+          collapseOnComplete={false}
+          maxHeight={220}
+          summary={`${items.length} ${items.length === 1 ? "step" : "steps"}`}
+          className="max-w-[560px]"
+        />
+      </MessageContent>
+    </Message>
+  );
+}
+
+function LoadingRow({ elapsed }: { elapsed: number }) {
+  return (
+    <Message from="assistant">
+      <MessageContent>
+        <div className="flex min-h-8 items-center text-sm text-muted-foreground">
+          {elapsed >= 8 ? (
+            <AgentProgress label="Working" elapsedSeconds={elapsed} />
+          ) : (
+            <ThinkingShimmer>Thinking…</ThinkingShimmer>
+          )}
+        </div>
+      </MessageContent>
+    </Message>
+  );
+}
+
+function AgentsSheet({
+  open,
+  onOpenChange,
+  state,
+  activeId,
+  onSelect,
+  onNew,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  state: AppState;
+  activeId: string;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+}) {
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} side="left" ariaLabel="Agents" className="w-[min(320px,90vw)] gap-0 p-0">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <h2 className="text-sm font-semibold">Agents</h2>
+        <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>Close</Button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-2">
+        {state.agents.map((agent) => (
+          <AgentRow
+            key={agent.id}
+            agent={agent}
+            selected={agent.id === activeId}
+            onSelect={() => {
+              onSelect(agent.id);
+              onOpenChange(false);
+            }}
+          />
+        ))}
+      </div>
+      <div className="border-t border-border p-3">
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => {
+            onOpenChange(false);
+            onNew();
+          }}
+        >
+          <Plus className="size-3.5" /> New agent
+        </Button>
+      </div>
+    </Drawer>
+  );
+}
+
+export default function Workspace() {
+  const [state, setState] = useState<AppState | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [liveText, setLiveText] = useState("");
+  const [liveActivity, setLiveActivity] = useState<AgentActivityItem[]>([]);
+  const [liveTaskId, setLiveTaskId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [botSettingsOpen, setBotSettingsOpen] = useState(false);
+  const activeRef = useRef<string | null>(null);
+  const lastAssistantRef = useRef<string | null>(null);
+  const wide = useMediaQuery("(min-width: 900px)");
+
+  const load = useCallback(async (agentId?: string | null) => {
+    const previousActive = activeRef.current;
+    try {
+      let next = await getState(agentId ?? localStorage.getItem("pi.activeAgent") ?? undefined);
+      if (!agentId && next.settings.general.startPage === "settings") {
+        window.location.assign("/settings");
+        return;
+      }
+      if (!agentId && next.settings.general.startPage === "lead") {
+        const lead = next.agents.find((agent) => agent.lead);
+        if (lead) next = await getState(lead.id);
+      }
+      setState(next);
+      setActiveId(next.activeAgentId);
+      activeRef.current = next.activeAgentId;
+      localStorage.setItem("pi.activeAgent", next.activeAgentId);
+      document.documentElement.dataset.reduceMotion = String(next.settings.general.reduceMotion);
+      applyAppearance(next.settings.appearance);
+      document.title = next.settings.general.name;
+      const agent = next.agents.find((item) => item.id === next.activeAgentId);
+      const lastAssistant = [...next.entries]
+        .reverse()
+        .find((entry) => entry.agentId === next.activeAgentId && entry.kind === "assistant");
+      const lastAssistantId = lastAssistant?.id ?? null;
+      const working = agent?.state === "working" || agent?.state === "queued";
+      if (previousActive !== next.activeAgentId || !working || lastAssistantId !== lastAssistantRef.current) {
+        if (!working) {
+          setLiveText("");
+          setLiveActivity([]);
+          setLiveTaskId(null);
+        }
+      }
+      lastAssistantRef.current = lastAssistantId;
+      if (!working) setSending(false);
+      setError(null);
+    } catch (caught) {
+      if (caught instanceof Unauthorized) {
+        window.location.assign("/login");
+        return;
+      }
+      setError(caught instanceof Error ? caught.message : "The workspace could not load.");
+    }
+  }, []);
+
+  useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    const events = new EventSource("/api/stream");
+    events.onmessage = (message) => {
+      let event: {
+        type?: string;
+        agentId?: string;
+        text?: string;
+        taskId?: string;
+        id?: string;
+        name?: string;
+        arguments?: string;
+        content?: string;
+        isError?: boolean;
+      };
+      try {
+        event = JSON.parse(message.data) as typeof event;
+      } catch {
+        return;
+      }
+      if (event.agentId && event.agentId !== activeRef.current) return;
+      if (event.type === "delta") {
+        setLiveText((current) => current + (event.text ?? ""));
+        if (event.taskId) setLiveTaskId(event.taskId);
+        return;
+      }
+      if (event.type === "reasoning") {
+        if (event.taskId) setLiveTaskId(event.taskId);
+        setLiveActivity((current) => {
+          const existing = current.find((item) => item.id === "live-reasoning");
+          const prior = existing?.type === "text" ? String(existing.content ?? "") : "";
+          return [
+            ...current.filter((item) => item.id !== "live-reasoning"),
+            { id: "live-reasoning", type: "text" as const, content: `${prior}${event.text ?? ""}` },
+          ];
+        });
+        return;
+      }
+      if (event.type === "tool-delta" || event.type === "tool-start" || event.type === "tool-end") {
+        if (event.taskId) setLiveTaskId(event.taskId);
+        const id = `live-tool-${event.id ?? event.name ?? "tool"}`;
+        setLiveActivity((current) => {
+          const detail = [event.arguments, event.type === "tool-end" ? event.content : ""].filter(Boolean).join("\n");
+          const item: AgentActivityItem = {
+            id,
+            type: "trace",
+            kind: "run",
+            label: event.name ?? "tool",
+            detail,
+            icon: <Wrench className="size-3" />,
+          };
+          const exists = current.some((entry) => entry.id === id);
+          return exists ? current.map((entry) => (entry.id === id ? item : entry)) : [...current, item];
+        });
+        return;
+      }
+      if (event.type === "change") void load(activeRef.current);
+    };
+    events.onerror = () => {
+      // EventSource reconnects; the polling fallback keeps the thread current.
+    };
+    return () => events.close();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setInterval(() => void load(activeRef.current), 4000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const activeAgent = state?.agents.find((agent) => agent.id === activeId) ?? state?.agents[0];
+  const busy = sending || activeAgent?.state === "working" || activeAgent?.state === "queued";
+  const elapsed = useElapsed(Boolean(activeAgent?.state === "working" || activeAgent?.state === "queued"));
+  const working = activeAgent?.state === "working" || activeAgent?.state === "queued";
+  const blocks = useMemo(() => (state ? chatBlocks(state.entries) : []), [state]);
+  const activeTask = state?.tasks.find(
+    (task) => task.recipientAgentId === activeAgent?.id && (task.status === "running" || task.status === "queued"),
+  );
+
+  function selectAgent(id: string) {
+    activeRef.current = id;
+    setActiveId(id);
+    setLiveText("");
+    setLiveActivity([]);
+    setLiveTaskId(null);
+    void load(id);
+  }
+
+  async function send(text: string) {
+    if (!activeAgent || !text || busy) return;
+    setLiveText("");
+    setLiveActivity([]);
+    setLiveTaskId(null);
+    setDraft("");
+    setSending(true);
+    setError(null);
+    try {
+      await sendMessage(activeAgent.id, text);
+      await load(activeAgent.id);
+    } catch (caught) {
+      setSending(false);
+      setError(caught instanceof Error ? caught.message : "The message could not be sent.");
+    }
+  }
+
+  if (error && !state) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-background text-sm text-muted-foreground">
+        <div className="grid gap-3 text-center">
+          <p role="alert">{error}</p>
+          <Button variant="outline" onClick={() => window.location.reload()}>Retry</Button>
+        </div>
+      </div>
+    );
+  }
+  if (!state || !activeAgent) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-background text-sm text-muted-foreground" aria-busy="true">
+        <div className="grid gap-2 text-center">
+          <span className="mx-auto grid size-10 place-items-center rounded-full bg-muted text-lg">π</span>
+          <p>Opening your workspace…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleBlocks = blocks.filter((block) => {
+    if (block.kind !== "activity" || !liveActivity.length || !liveTaskId) return true;
+    return !block.entries.some((entry) => entry.data.taskId === liveTaskId);
+  });
+
+  return (
+    <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-background text-foreground" data-testid="app-shell">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
+            <Menu className="size-4" />
+          </Button>
+          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">π</span>
+          <span className="truncate text-sm font-semibold">{state.settings.general.name}</span>
+        </div>
+        <div className="ml-1 flex min-w-0 items-center gap-2">
+          {!activeAgent.lead ? (
+            <>
+              <span className="size-1.5 rounded-full bg-success" />
+              <span className="truncate text-xs font-medium text-muted-foreground">{activeAgent.name}</span>
+            </>
+          ) : null}
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+            {activeAgent.lead ? "Lead" : "Agent"}
+          </span>
+        </div>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="icon" aria-label="Bot settings" onClick={() => setBotSettingsOpen(true)}>
+            <Bot className="size-4" />
+          </Button>
+          <div className="md:hidden">
+            <AccountMenu user={state.user} compact onSettings={() => window.location.assign("/settings")} />
+          </div>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-card/40 md:flex">
+          <div className="p-2.5">
+            <Input aria-label="Search agents" placeholder="Search agents" leftIcon={<Search className="size-3.5" />} />
+          </div>
+          <div className="flex-1 overflow-y-auto px-2">
+            {state.agents.map((agent) => (
+              <AgentRow key={agent.id} agent={agent} selected={agent.id === activeAgent.id} onSelect={() => selectAgent(agent.id)} />
+            ))}
+          </div>
+          <div className="border-t border-border p-2">
+            <Button variant="ghost" className="mb-1 h-auto w-full justify-start gap-2 px-2 py-2 text-xs" onClick={() => setNewOpen(true)}>
+              <span className="grid size-6 place-items-center rounded-full border border-border"><Plus className="size-3" /></span>
+              New agent
+            </Button>
+            <AccountMenu user={state.user} onSettings={() => window.location.assign("/settings")} />
+          </div>
+        </aside>
+
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <MessageScroller
+            className="min-h-0 flex-1"
+            label={`${activeAgent.name} thread`}
+            busy={working}
+            navigation={wide ? "rail" : undefined}
+            followOutput
+            viewportClassName="px-3 py-4 sm:px-6"
+            contentClassName="flex min-h-full flex-col gap-3"
+          >
+            <MessageGroup
+              spacing="default"
+              className={`mx-auto w-full max-w-3xl px-1 py-2 sm:px-2${!state.entries.length && !working ? " min-h-[calc(100dvh-9rem)]" : ""}`}
+            >
+              {visibleBlocks.map((block) =>
+                block.kind === "activity" ? (
+                  <ActivityBlock key={block.key} entries={block.entries} />
+                ) : (
+                  block.entries.map((entry) => (
+                    <PersistedEntry key={entry.id} entry={entry} state={state} activeAgent={activeAgent} />
+                  ))
+                ),
+              )}
+              {working && liveActivity.length ? (
+                <div className="mt-1 w-full max-w-[560px]">
+                  <AgentActivity
+                    items={liveActivity}
+                    status="working"
+                    renderWorkingStatus={({ label }) => (
+                      elapsed >= 8 ? <AgentProgress label="Working" elapsedSeconds={elapsed} /> : <ThinkingShimmer>{label}</ThinkingShimmer>
+                    )}
+                    maxHeight={220}
+                    summary={`${liveActivity.length} ${liveActivity.length === 1 ? "step" : "steps"}`}
+                  />
+                </div>
+              ) : null}
+              {working && !liveActivity.length && !liveText ? <LoadingRow elapsed={elapsed} /> : null}
+              {working && liveText ? (
+                <Message from="assistant">
+                  <AvatarForMessage agent={activeAgent} />
+                  <MessageContent className="w-full">
+                    <StreamingResponse status="streaming" copyText={liveText} showActions={false} className="max-w-[560px]">
+                      <div data-testid="assistant-bubble"><Markdown>{liveText}</Markdown></div>
+                    </StreamingResponse>
+                  </MessageContent>
+                </Message>
+              ) : null}
+              {!state.entries.length && !working ? (
+                <div className="grid min-h-60 flex-1 place-items-center text-center">
+                  <div className="flex flex-col items-center">
+                    <AgentFace agent={activeAgent} size={64} />
+                    <h1 className="mt-4 text-sm font-medium">Start with {activeAgent.name}</h1>
+                    <p className="mt-1 text-xs text-muted-foreground">Ask a question, set a task, or ask for a specialist agent.</p>
+                  </div>
+                </div>
+              ) : null}
+            </MessageGroup>
+          </MessageScroller>
+
+          <div className="shrink-0 border-t border-border bg-background px-3 pb-3 pt-2 sm:px-6">
+            <div className="mx-auto w-full max-w-3xl">
+            {error ? <p className="mb-2 text-xs text-destructive" role="alert">{error}</p> : null}
+            <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
+            <PromptInput
+              className="prompt-input"
+              value={draft}
+              onValueChange={setDraft}
+              onSubmit={(value) => void send(value)}
+              loading={Boolean(busy)}
+              onStop={() => {
+                if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
+              }}
+              aria-label={`Message ${activeAgent.name}`}
+              placeholder={`Message ${activeAgent.name}`}
+              labels={{ send: "Send message" }}
+              minRows={1}
+              maxRows={6}
+            />
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <AgentsSheet
+        open={agentsOpen}
+        onOpenChange={setAgentsOpen}
+        state={state}
+        activeId={activeAgent.id}
+        onSelect={selectAgent}
+        onNew={() => setNewOpen(true)}
+      />
+      <NewAgent open={newOpen} onOpenChange={setNewOpen} state={state} onCreated={selectAgent} />
+      <BotSettings
+        open={botSettingsOpen}
+        onOpenChange={setBotSettingsOpen}
+        agent={activeAgent}
+        state={state}
+        onSaved={() => void load(activeAgent.id)}
+      />
+    </div>
+  );
+}

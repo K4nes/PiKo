@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AgentFace } from "./AgentFace";
 
 type Health = {
   authMode: "access" | "dev";
@@ -39,35 +40,43 @@ export default function Login() {
   }, []);
 
   return (
-    <div className="login">
-      <header className="login-header">
-        <span className="brand">
-          <span className="bmark">π</span>Pi
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs text-primary-foreground">π</span>
+          Pi
         </span>
-        <span className="access-pill">
-          <CloudMark size={13} />
+        <span className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] text-muted-foreground">
+          <CloudMark size={12} />
           Cloudflare Access
         </span>
       </header>
-      <main className="login-main">
-        <div className="login-panel">
-          <div className="login-icon">
-            <CloudMark />
+      <main className="grid flex-1 place-items-center px-4 py-10">
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <div className="mx-auto grid size-16 place-items-center">
+            <AgentFace
+              agent={{ name: "Pi", faceShape: "round", faceColor: "#e7a23c", eyeColor: "#0b0b0b", skin: null, state: "idle" }}
+              size={64}
+            />
           </div>
-          <h1>{denied ? "Access denied" : "Sign in to Pi"}</h1>
-          <p>
+          <h1 className="mt-5 text-center text-lg font-semibold tracking-tight">
+            {denied ? "Access denied" : "Sign in to Pi"}
+          </h1>
+          <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
             {denied
               ? "The Cloudflare account you used is not allowed by this deployment's Access policy."
               : local
                 ? "This deployment is private. Local development uses a bypass; production uses Cloudflare Access."
                 : "This deployment is private. Use the Cloudflare account with access to it."}
           </p>
-          <div className="login-cta">
-            <a className="login-btn" href={action}>
-              {denied ? "Try another account" : "Continue with Cloudflare"}
-            </a>
-          </div>
-          <p className="login-policy">
+          <a
+            className="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            href={action}
+          >
+            <CloudMark size={16} />
+            {denied ? "Try another account" : "Continue with Cloudflare"}
+          </a>
+          <p className="mt-4 text-center text-[10px] leading-4 text-muted-foreground">
             {denied
               ? "Access is managed by the owner. Ask them to add your Cloudflare account."
               : local

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Switch } from "@/components/motion/switch";
+import { Button } from "@/components/motion/button";
+import { Input } from "@/components/motion/input";
 import { applyAppearance, updateAppearance, updateGeneralSettings } from "./api";
 import {
   getState,
@@ -124,14 +126,7 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
               <div className="row-title">Reduce motion</div>
               <div className="row-help">Transitions become instant changes.</div>
             </div>
-            <Switch
-              className="settings-switch"
-              aria-label="Reduce motion"
-              checked={reduceMotion}
-              onCheckedChange={(checked) => setReduceMotion(checked)}
-            >
-              <SwitchThumb />
-            </Switch>
+            <Switch ariaLabel="Reduce motion" checked={reduceMotion} onCheckedChange={setReduceMotion} />
           </div>
         </section>
         <div className="settings-actions general-actions">
@@ -391,109 +386,88 @@ export default function Settings() {
     );
   }
 
+  const navItems: { id: "general" | "models" | "appearance" | "memory"; label: string }[] = [
+    { id: "general", label: "General" },
+    { id: "models", label: "Models" },
+    { id: "appearance", label: "Appearance" },
+    { id: "memory", label: "Memory" },
+  ];
+
   return (
-    <div className="app" data-testid="settings-shell">
-      <header className="chrome">
-        <div className="chrome-l">
-          <span className="brand">
-            <span className="bmark">π</span>{state.settings.general.name}
-          </span>
-        </div>
-        <div className="chrome-r">
-          <span className="dot" />
-          <span className="title">Settings</span>
-          <span className="role">Preferences</span>
-          <span className="spacer" />
-          <button type="button" className="chrome-signout settings-back" onClick={() => window.location.assign("/")}>
-            Back to chats
-          </button>
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground" data-testid="settings-shell">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
+        <Button variant="ghost" size="sm" className="px-2" onClick={() => window.location.assign("/")}>
+          ← Chats
+        </Button>
+        <div className="flex items-center gap-2">
+          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">π</span>
+          <span className="text-sm font-semibold">Settings</span>
         </div>
       </header>
-      <div className="body">
-        <aside className="sidebar settings-nav" aria-label="Settings">
-          <button type="button" className="settings-back-link" onClick={() => window.location.assign("/")}>
-            ← Chats
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2 py-1.5 md:hidden" aria-label="Settings sections">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${view === item.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            aria-current={view === item.id ? "page" : undefined}
+            onClick={() => {
+              setView(item.id);
+              window.history.replaceState(null, "", item.id === "models" ? "/settings" : `/settings/${item.id}`);
+            }}
+          >
+            {item.label}
           </button>
-          <div className="search" aria-hidden="true">
-            <svg viewBox="0 0 16 16">
-              <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M10.2 10.2L13.5 13.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-            </svg>
-            Search settings
-            <span className="search-key">⌘K</span>
+        ))}
+      </nav>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-card/40 md:flex" aria-label="Settings">
+          <div className="p-2.5">
+            <Input aria-label="Search settings" placeholder="Search settings" leftIcon={<span aria-hidden="true">⌕</span>} />
           </div>
-          <nav className="settings-items">
-            <button
-              type="button"
-              className="settings-item"
-              data-active={view === "general" ? "yes" : "no"}
-              onClick={() => {
-                setView("general");
-                window.history.replaceState(null, "", "/settings/general");
-              }}
-            >
-              General
-            </button>
-            <button
-              type="button"
-              className="settings-item"
-              data-active={view === "models" ? "yes" : "no"}
-              onClick={() => {
-                setView("models");
-                window.history.replaceState(null, "", "/settings");
-              }}
-            >
-              Models
-            </button>
-            <button
-              type="button"
-              className="settings-item"
-              data-active={view === "appearance" ? "yes" : "no"}
-              onClick={() => {
-                setView("appearance");
-                window.history.replaceState(null, "", "/settings/appearance");
-              }}
-            >
-              Appearance
-            </button>
-            <button
-              type="button"
-              className="settings-item"
-              data-active={view === "memory" ? "yes" : "no"}
-              onClick={() => {
-                setView("memory");
-                window.history.replaceState(null, "", "/settings/memory");
-              }}
-            >
-              Memory
-            </button>
+          <nav className="flex-1 space-y-0.5 overflow-y-auto px-2">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`flex h-9 w-full items-center rounded-xl px-3 text-left text-xs font-medium transition-colors ${view === item.id ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"}`}
+                aria-current={view === item.id ? "page" : undefined}
+                onClick={() => {
+                  setView(item.id);
+                  window.history.replaceState(null, "", item.id === "models" ? "/settings" : `/settings/${item.id}`);
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
-          <div className="user">
-            <span className="avatar" data-tone="slate" aria-hidden="true">
+          <div className="flex items-center gap-2 border-t border-border p-2">
+            <span className="grid size-7 place-items-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground">
               {state.user.name.slice(0, 2).toUpperCase()}
             </span>
-            <span className="user-copy">
-              <span className="user-name">{state.user.name}</span>
-              <span className="user-email">{state.user.email}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium">{state.user.name}</span>
+              <span className="block truncate text-[11px] text-muted-foreground">{state.user.email}</span>
             </span>
-            <button type="button" className="signout" aria-label="Sign out" onClick={() => void signOut()}>
-              Sign out
-            </button>
+            <Button variant="ghost" size="sm" aria-label="Sign out" onClick={() => void signOut()}>Sign out</Button>
           </div>
         </aside>
-        <main className="settings-main">
-          <header className="settings-hdr">
-            <h1>{view === "general" ? "General" : view === "models" ? "Models" : view === "appearance" ? "Appearance" : "Memory"}</h1>
-            <p>
-              {view === "general"
-                ? "App preferences for this deployment."
-                : view === "models"
-                  ? "Providers, keys and the models Pi can use."
-                  : view === "appearance"
-                    ? "Mode and theme family."
-                    : "What the team knows, and where it learned it."}
-            </p>
-          </header>
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+            <header className="mb-5">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {view === "general" ? "General" : view === "models" ? "Models" : view === "appearance" ? "Appearance" : "Memory"}
+              </h1>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {view === "general"
+                  ? "App preferences for this deployment."
+                  : view === "models"
+                    ? "Providers, keys and the models Pi can use."
+                    : view === "appearance"
+                      ? "Mode and theme family."
+                      : "What the team knows, and where it learned it."}
+              </p>
+            </header>
           {view === "general" ? (
             <div className="settings-content general-content">
               <GeneralSettings state={state} onSaved={() => load()} />
@@ -643,6 +617,7 @@ export default function Settings() {
             </div>
           </div>
           )}
+          </div>
         </main>
       </div>
     </div>

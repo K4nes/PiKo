@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import type {
   Agent,
+  AgentSkill,
   AgentState,
   AppSettings,
   Entry,
+  FaceShape,
   MemoryFact,
   ModelInfo,
   Provider,
@@ -18,6 +20,10 @@ type AgentRow = {
   purpose: string;
   instructions: string;
   avatar: string;
+  face_shape: FaceShape;
+  face_color: string;
+  eye_color: string;
+  skin: string | null;
   lead: number;
   model_provider: string | null;
   model_id: string | null;
@@ -81,6 +87,40 @@ type MemoryRow = {
 };
 
 const AVATARS = ["amber", "teal", "violet", "blue", "rose", "green"];
+
+const FACE_SHAPES: FaceShape[] = ["flat", "soft", "round", "squared", "3d"];
+const DEFAULT_FACE_COLOR = "#e7a23c";
+const DEFAULT_EYE_COLOR = "#0b0b0b";
+
+const SKILLS: AgentSkill[] = [
+  { name: "remember", description: "Store one durable fact for later turns." },
+  { name: "recall", description: "Search the facts this agent has stored." },
+  { name: "handoff", description: "Give a self-contained task to another agent and return its result." },
+];
+const LEAD_SKILL: AgentSkill = {
+  name: "create_agent",
+  description: "Create a specialist agent when the user explicitly asks for one.",
+  leadOnly: true,
+};
+
+function agentSkills(lead: boolean): AgentSkill[] {
+  return lead ? [...SKILLS, LEAD_SKILL] : SKILLS;
+}
+
+function faceShape(value: unknown, fallback: FaceShape): FaceShape {
+  return typeof value === "string" && FACE_SHAPES.includes(value as FaceShape)
+    ? (value as FaceShape)
+    : fallback;
+}
+
+function faceColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
+function skinValue(value: unknown, fallback: string | null): string | null {
+  if (value === null) return null;
+  return typeof value === "string" && /^\d{3,4}$/.test(value) ? value : fallback;
+}
 const FAMILIES = ["pi", "catppuccin", "tokyo", "nord", "gruvbox", "rose", "kanagawa", "solarized", "dracula", "everforest", "ayu", "onedark"];
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -151,6 +191,10 @@ export class CompanionDO extends DurableObject<Env> {
         purpose TEXT NOT NULL DEFAULT '',
         instructions TEXT NOT NULL DEFAULT '',
         avatar TEXT NOT NULL DEFAULT 'amber',
+        face_shape TEXT NOT NULL DEFAULT 'round',
+        face_color TEXT NOT NULL DEFAULT '#e7a23c',
+        eye_color TEXT NOT NULL DEFAULT '#0b0b0b',
+        skin TEXT,
         lead INTEGER NOT NULL DEFAULT 0,
         model_provider TEXT,
         model_id TEXT,
@@ -213,6 +257,18 @@ export class CompanionDO extends DurableObject<Env> {
       )`,
     ];
     for (const statement of statements) this.ctx.storage.sql.exec(statement);
+    for (const statement of [
+      `ALTER TABLE agents ADD COLUMN face_shape TEXT NOT NULL DEFAULT 'round'`,
+      `ALTER TABLE agents ADD COLUMN face_color TEXT NOT NULL DEFAULT '#e7a23c'`,
+      `ALTER TABLE agents ADD COLUMN eye_color TEXT NOT NULL DEFAULT '#0b0b0b'`,
+      `ALTER TABLE agents ADD COLUMN skin TEXT`,
+    ]) {
+      try {
+        this.ctx.storage.sql.exec(statement);
+      } catch {
+        // Column already exists.
+      }
+    }
   }
 
   private seed(): void {
@@ -300,21 +356,7 @@ export class CompanionDO extends DurableObject<Env> {
   } {
     const tasks = this.tasks();
     const rows = this.agentRows();
-    const agents = rows.map((row) => {
-      const status = agentState(tasks, row.id);
-      return {
-        id: row.id,
-        name: row.name,
-        purpose: row.purpose,
-        instructions: row.instructions,
-        avatar: row.avatar,
-        lead: row.lead === 1,
-        modelProvider: row.model_provider,
-        modelId: row.model_id,
-        state: status.state,
-        task: status.task,
-      };
-    });
+    const agents = rows.map((row) => this.agentFromRow(row, agentState(tasks, row.id)));
     const active = activeAgentId && agents.some((agent) => agent.id === activeAgentId)
       ? activeAgentId
       : (agents.find((agent) => agent.lead)?.id ?? agents[0]?.id ?? LEAD_ID);
@@ -481,11 +523,38 @@ export class CompanionDO extends DurableObject<Env> {
     return { taskId: task.id };
   }
 
+  private agentFromRow(
+    row: AgentRow,
+    status: { state: AgentState; task: string | null },
+  ): Agent {
+    return {
+      id: row.id,
+      name: row.name,
+      purpose: row.purpose,
+      instructions: row.instructions,
+      avatar: row.avatar,
+      faceShape: row.face_shape ?? "round",
+      faceColor: row.face_color ?? DEFAULT_FACE_COLOR,
+      eyeColor: row.eye_color ?? DEFAULT_EYE_COLOR,
+      skin: row.skin ?? null,
+      lead: row.lead === 1,
+      modelProvider: row.model_provider,
+      modelId: row.model_id,
+      state: status.state,
+      task: status.task,
+      skills: agentSkills(row.lead === 1),
+    };
+  }
+
   private createAgent(body: {
     name?: string;
     purpose?: string;
     instructions?: string;
     avatar?: string;
+    faceShape?: FaceShape;
+    faceColor?: string;
+    eyeColor?: string;
+    skin?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
   }): Agent {
@@ -507,14 +576,22 @@ export class CompanionDO extends DurableObject<Env> {
     const now = Date.now();
     const id = crypto.randomUUID();
     const avatar = AVATARS.includes(body.avatar ?? "") ? body.avatar! : "teal";
+    const shape = faceShape(body.faceShape, "round");
+    const color = faceColor(body.faceColor, DEFAULT_FACE_COLOR);
+    const eyes = faceColor(body.eyeColor, DEFAULT_EYE_COLOR);
+    const skin = skinValue(body.skin, null);
     this.ctx.storage.sql.exec(
-      `INSERT INTO agents (id, name, purpose, instructions, avatar, lead, model_provider, model_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      `INSERT INTO agents (id, name, purpose, instructions, avatar, face_shape, face_color, eye_color, skin, lead, model_provider, model_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
       id,
       name,
       (body.purpose ?? "").trim(),
       (body.instructions ?? "").trim(),
       avatar,
+      shape,
+      color,
+      eyes,
+      skin,
       provider ?? null,
       model,
       now,
@@ -527,11 +604,16 @@ export class CompanionDO extends DurableObject<Env> {
       purpose: (body.purpose ?? "").trim(),
       instructions: (body.instructions ?? "").trim(),
       avatar,
+      faceShape: shape,
+      faceColor: color,
+      eyeColor: eyes,
+      skin,
       lead: false,
       modelProvider: provider ?? null,
       modelId: model,
       state: "idle",
       task: null,
+      skills: agentSkills(false),
     };
   }
 
@@ -542,6 +624,10 @@ export class CompanionDO extends DurableObject<Env> {
       purpose?: string;
       instructions?: string;
       avatar?: string;
+      faceShape?: FaceShape;
+      faceColor?: string;
+      eyeColor?: string;
+      skin?: string | null;
       modelProvider?: string | null;
       modelId?: string | null;
     },
@@ -556,6 +642,18 @@ export class CompanionDO extends DurableObject<Env> {
     const avatar = body.avatar === undefined
       ? existing.avatar
       : AVATARS.includes(body.avatar) ? body.avatar : existing.avatar;
+    const shape = body.faceShape === undefined
+      ? (existing.face_shape ?? "round")
+      : faceShape(body.faceShape, existing.face_shape ?? "round");
+    const color = body.faceColor === undefined
+      ? (existing.face_color ?? DEFAULT_FACE_COLOR)
+      : faceColor(body.faceColor, existing.face_color ?? DEFAULT_FACE_COLOR);
+    const eyes = body.eyeColor === undefined
+      ? (existing.eye_color ?? DEFAULT_EYE_COLOR)
+      : faceColor(body.eyeColor, existing.eye_color ?? DEFAULT_EYE_COLOR);
+    const skin = body.skin === undefined
+      ? (existing.skin ?? null)
+      : skinValue(body.skin, existing.skin ?? null);
     const modelProvider = body.modelProvider === undefined ? existing.model_provider : body.modelProvider;
     const modelId = body.modelId === undefined ? existing.model_id : body.modelId;
     if (modelProvider && modelId) {
@@ -569,11 +667,15 @@ export class CompanionDO extends DurableObject<Env> {
     const purpose = body.purpose === undefined ? existing.purpose : body.purpose.trim();
     const instructions = body.instructions === undefined ? existing.instructions : body.instructions;
     this.ctx.storage.sql.exec(
-      `UPDATE agents SET name = ?, purpose = ?, instructions = ?, avatar = ?, model_provider = ?, model_id = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE agents SET name = ?, purpose = ?, instructions = ?, avatar = ?, face_shape = ?, face_color = ?, eye_color = ?, skin = ?, model_provider = ?, model_id = ?, updated_at = ? WHERE id = ?`,
       name,
       purpose,
       instructions,
       avatar,
+      shape,
+      color,
+      eyes,
+      skin,
       modelProvider,
       modelId,
       Date.now(),
@@ -588,11 +690,16 @@ export class CompanionDO extends DurableObject<Env> {
       purpose,
       instructions,
       avatar,
+      faceShape: shape,
+      faceColor: color,
+      eyeColor: eyes,
+      skin,
       lead: existing.lead === 1,
       modelProvider,
       modelId,
       state: status.state,
       task: status.task,
+      skills: agentSkills(existing.lead === 1),
     };
   }
 
@@ -804,6 +911,9 @@ export class CompanionDO extends DurableObject<Env> {
               purpose: { type: "string" },
               instructions: { type: "string" },
               avatar: { type: "string", enum: AVATARS },
+              faceShape: { type: "string", enum: FACE_SHAPES },
+              faceColor: { type: "string", description: "Six-digit hex face color." },
+              eyeColor: { type: "string", description: "Six-digit hex eye color." },
               model: { type: "string", description: "Optional model id from the configured catalog." },
             },
             required: ["name"],
@@ -887,6 +997,10 @@ export class CompanionDO extends DurableObject<Env> {
       if (!name) return toolError("A name is required.");
       if (this.agentByName(name)) return toolError(`An agent named ${name} already exists.`);
       const avatar = AVATARS.includes(asString(args.avatar)) ? asString(args.avatar) : "teal";
+      const shape = faceShape(args.faceShape, "round");
+      const color = faceColor(args.faceColor, DEFAULT_FACE_COLOR);
+      const eyes = faceColor(args.eyeColor, DEFAULT_EYE_COLOR);
+      const skin = skinValue(args.skin, null);
       const now = Date.now();
       const settings = this.settings();
       const requestedModel = asString(args.model).trim();
@@ -903,13 +1017,17 @@ export class CompanionDO extends DurableObject<Env> {
         }
       }
       this.ctx.storage.sql.exec(
-        `INSERT INTO agents (id, name, purpose, instructions, avatar, lead, model_provider, model_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+        `INSERT INTO agents (id, name, purpose, instructions, avatar, face_shape, face_color, eye_color, skin, lead, model_provider, model_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
         crypto.randomUUID(),
         name,
         asString(args.purpose).trim(),
         asString(args.instructions).trim(),
         avatar,
+        shape,
+        color,
+        eyes,
+        skin,
         modelProvider,
         modelId,
         now,
@@ -1017,10 +1135,31 @@ export class CompanionDO extends DurableObject<Env> {
           return;
         }
         const target = await this.keysForModel(agent);
-        const streamed = await streamChat(target, messages, tools, (delta) => {
-          this.broadcast({ type: "delta", agentId: agent.id, text: delta, taskId: task.id });
-        });
+        const streamed = await streamChat(
+          target,
+          messages,
+          tools,
+          (delta) => {
+            this.broadcast({ type: "delta", agentId: agent.id, text: delta, taskId: task.id });
+          },
+          (text) => {
+            this.broadcast({ type: "reasoning", agentId: agent.id, text, taskId: task.id });
+          },
+          (call) => {
+            this.broadcast({
+              type: "tool-delta",
+              agentId: agent.id,
+              taskId: task.id,
+              id: call.id,
+              name: call.function.name,
+              arguments: call.function.arguments,
+            });
+          },
+        );
         lastText = streamed.text;
+        if (streamed.reasoning) {
+          this.addEntry(agent.id, "reasoning", { text: streamed.reasoning, taskId: task.id });
+        }
         const calls = streamed.toolCalls;
         if (streamed.text || calls.length > 0) {
           this.addEntry(agent.id, "assistant", {
@@ -1038,8 +1177,27 @@ export class CompanionDO extends DurableObject<Env> {
           return;
         }
         for (const call of calls) {
+          this.broadcast({
+            type: "tool-start",
+            agentId: agent.id,
+            taskId: task.id,
+            id: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+          });
           const outcome = await this.executeTool(task, agent, call);
+          this.broadcast({
+            type: "tool-end",
+            agentId: agent.id,
+            taskId: task.id,
+            id: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+            content: outcome.content,
+            isError: outcome.isError,
+          });
           this.addEntry(agent.id, "tool", {
+            taskId: task.id,
             toolCallId: call.id,
             name: call.function.name,
             arguments: call.function.arguments,

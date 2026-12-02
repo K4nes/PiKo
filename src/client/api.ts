@@ -71,6 +71,10 @@ export function createAgent(body: {
   purpose?: string;
   instructions?: string;
   avatar?: string;
+  faceShape?: string;
+  faceColor?: string;
+  eyeColor?: string;
+  skin?: string | null;
   modelProvider?: string | null;
   modelId?: string | null;
 }): Promise<{ agent: unknown }> {
@@ -88,6 +92,10 @@ export function updateAgent(
     purpose?: string;
     instructions?: string;
     avatar?: string;
+    faceShape?: string;
+    faceColor?: string;
+    eyeColor?: string;
+    skin?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
   },
@@ -145,4 +153,8 @@ export function updateAppearance(body: {
 export function applyAppearance(appearance: { mode: string; family: string }): void {
   document.documentElement.dataset.mode = appearance.mode;
   document.documentElement.dataset.family = appearance.family;
+  const dark =
+    appearance.mode === "dark" ||
+    (appearance.mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
 }

@@ -20,6 +20,7 @@ export type ToolDefinition = {
 
 export type StreamResult = {
   text: string;
+  reasoning: string;
   toolCalls: ToolCall[];
   finishReason: string | null;
   usage: { promptTokens: number; completionTokens: number } | null;
@@ -33,6 +34,9 @@ export type ModelTarget = {
 
 type Delta = {
   content?: string | null;
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  reasoning_details?: { text?: string | null }[] | null;
   tool_calls?: {
     index: number;
     id?: string;
@@ -60,6 +64,8 @@ export async function streamChat(
   messages: ChatMessage[],
   tools: ToolDefinition[],
   onDelta: (text: string) => void,
+  onReasoning?: (text: string) => void,
+  onToolDelta?: (call: ToolCall) => void,
 ): Promise<StreamResult> {
   const response = await fetch(endpoint(target.baseUrl), {
     method: "POST",
@@ -89,6 +95,7 @@ export async function streamChat(
   const reader = response.body.getReader();
   const calls = new Map<number, ToolCall>();
   let text = "";
+  let reasoning = "";
   let finishReason: string | null = null;
   let usage: StreamResult["usage"] = null;
   let buffer = "";
@@ -116,6 +123,16 @@ export async function streamChat(
       text += delta.content;
       onDelta(delta.content);
     }
+    const reasoningDelta =
+      delta?.reasoning ??
+      delta?.reasoning_content ??
+      (Array.isArray(delta?.reasoning_details)
+        ? delta.reasoning_details.map((detail) => detail.text ?? "").join("")
+        : "");
+    if (reasoningDelta) {
+      reasoning += reasoningDelta;
+      onReasoning?.(reasoningDelta);
+    }
     for (const partial of delta?.tool_calls ?? []) {
       const existing =
         calls.get(partial.index) ??
@@ -128,6 +145,12 @@ export async function streamChat(
       if (partial.function?.name) existing.function.name += partial.function.name;
       if (partial.function?.arguments) existing.function.arguments += partial.function.arguments;
       calls.set(partial.index, existing);
+      if (existing.function.name) {
+        onToolDelta?.({
+          ...existing,
+          function: { ...existing.function },
+        });
+      }
     }
     if (choice.finish_reason) finishReason = choice.finish_reason;
   };
@@ -149,6 +172,7 @@ export async function streamChat(
 
   return {
     text,
+    reasoning,
     toolCalls: [...calls.entries()]
       .sort(([a], [b]) => a - b)
       .map(([, call]) => call)
