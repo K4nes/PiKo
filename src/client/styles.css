@@ -2590,6 +2590,19 @@ button {
   outline: none;
 }
 
+.model-trigger,
+.model-trigger input {
+  cursor: default;
+}
+
+.model-trigger input {
+  font-size: 12px;
+}
+
+.model-combobox-inline .model-trigger input {
+  font-size: 11px;
+}
+
 .model-combobox-inline .model-trigger {
   min-width: 0;
   border-color: transparent;

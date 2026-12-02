@@ -55,16 +55,18 @@ export function ModelCombobox({
       </ComboboxTrigger>
       <ComboboxContent side={side} className="w-[min(22rem,calc(100vw-24px))]">
         <ComboboxList ariaLabel={ariaLabel}>
-          <ComboboxEmpty>No models match that search.</ComboboxEmpty>
+          <ComboboxEmpty>
+            {options.length ? "No models match that search." : "No models configured. Add one in Settings → Models."}
+          </ComboboxEmpty>
           {options.map((option) => (
             <ComboboxItem
               key={option.value || "__default__"}
               value={option.value}
               textValue={option.searchText ?? (typeof option.label === "string" ? option.label : option.value)}
               keywords={[option.value]}
-              className="text-sm"
+              className="!text-xs"
             >
-              {option.label}
+              <span className="block truncate">{option.label}</span>
             </ComboboxItem>
           ))}
         </ComboboxList>

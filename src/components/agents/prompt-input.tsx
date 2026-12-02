@@ -296,7 +296,7 @@ export function PromptInput({
     <form
       onSubmit={submit}
       className={cn(
-        "relative w-full rounded-3xl border border-border/80 bg-background p-2 transition-colors focus-within:border-foreground/25",
+        "relative w-full rounded-3xl border border-border/80 p-2 transition-colors focus-within:border-foreground/25",
         disabled && "opacity-60",
         className,
       )}
@@ -456,7 +456,7 @@ export function PromptInput({
           </DropdownMenu>
         ) : null}
         {leadingAction}
-        {models.length ? (
+        {models.length || model !== undefined ? (
           <ModelCombobox
             value={currentModelValue ?? ""}
             onValueChange={setModel}
@@ -469,9 +469,9 @@ export function PromptInput({
             placeholder={t("chooseModel")}
             side="top"
             variant="inline"
-            className="min-w-0 max-w-52"
+            className="min-w-0 max-w-[18rem]"
             triggerClassName="h-8 px-2"
-            inputClassName="h-8 min-w-0 text-xs"
+            inputClassName="h-8 min-w-0 !text-[11px]"
           />
         ) : null}
 

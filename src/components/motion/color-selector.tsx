@@ -2,7 +2,7 @@
 // beui.dev/components/motion/color-selector
 
 import { arc, LayoutGroup, motion, type Transition, useReducedMotion } from "motion/react";
-import { type ComponentPropsWithRef, createContext, useContext, useId, useState } from "react";
+import { type ComponentPropsWithRef, createContext, useContext, useEffect, useId, useState } from "react";
 import { SPRING_LAYOUT, SPRING_PRESS } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +23,8 @@ type ColorSelectorContextValue = {
   disabled: boolean;
   required: boolean;
   form?: string;
+  /** False for the first frame so the selection ring mounts in place. */
+  animated: boolean;
 };
 
 const ColorSelectorContext = createContext<ColorSelectorContextValue | null>(null);
@@ -55,7 +57,14 @@ export function ColorSelector({
 }: ColorSelectorProps) {
   const id = useId();
   const [internal, setInternal] = useState(defaultValue);
+  const [animated, setAnimated] = useState(false);
   const current = value ?? internal;
+
+  useEffect(() => {
+    if (animated) return;
+    const frame = requestAnimationFrame(() => setAnimated(true));
+    return () => cancelAnimationFrame(frame);
+  }, [animated]);
   return (
     <ColorSelectorContext.Provider value={{
       value: current,
@@ -68,6 +77,7 @@ export function ColorSelector({
       disabled,
       required,
       form,
+      animated,
     }}>
       <fieldset {...props} disabled={disabled} form={form} className={cn("min-w-0 border-0 p-0", className)}>
         <LayoutGroup id={id}>{children}</LayoutGroup>
@@ -138,7 +148,7 @@ export function ColorSelectorItem({ value, color, label, disabled = false, class
       >
         {selected && (
           <motion.span
-            layoutId={reduce ? undefined : "color-selection"}
+            layoutId={reduce || !context.animated ? undefined : "color-selection"}
             initial={false}
             transition={SELECTION_HOP}
             className="pointer-events-none absolute -inset-1 rounded-full border-2"

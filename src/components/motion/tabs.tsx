@@ -227,9 +227,8 @@ export function TabsList({
 }: {
   wrapperClassName?: string;
 } & HTMLAttributes<HTMLDivElement>) {
-  const { variant, value, icons, track, placed, setPlaced, t } = useTabs();
+  const { variant, value, track, placed, setPlaced, t } = useTabs();
   const reduce = useReducedMotion();
-  const tracked = icons === "selected" && variant !== "underline";
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -240,6 +239,9 @@ export function TabsList({
     const root = rootRef.current;
     const viewport = viewportRef.current;
     if (!root || !viewport) return;
+    // The drawer mounts while its width is still zero. Measuring then reports
+    // overflow and paints the full-width track for the opening frame.
+    if (root.clientWidth === 0 || viewport.clientWidth === 0) return;
     // Overlay controls do not reduce the viewport or change its scroll range.
     const overflow = viewport.scrollWidth > root.clientWidth + 1;
     const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
@@ -301,7 +303,7 @@ export function TabsList({
     // last one shrinks. A layout animation measures the tabs mid-change, so
     // the pill would squeeze and catch up. Instead the pill springs straight
     // to where the selected tab will settle, with every icon open or closed.
-    if (!tracked) return;
+    if (variant === "underline") return;
     const list = listRef.current;
     if (!list) return;
     void children;
@@ -342,7 +344,7 @@ export function TabsList({
     const observer = new ResizeObserver(place);
     for (const tab of list.querySelectorAll('[role="tab"]')) if (tab.parentElement) observer.observe(tab.parentElement);
     return () => observer.disconnect();
-  }, [tracked, value, children, reduce, track, setPlaced]);
+  }, [variant, value, children, reduce, track, setPlaced]);
 
   useLayoutEffect(() => {
     if (variant === "underline") return;
@@ -457,7 +459,7 @@ export function TabsList({
           if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "tab") reveal(event.target);
         }}
       >
-        <div {...props} ref={listRef} role="tablist" onKeyDown={onListKeyDown} className={cn(listClasses[variant], "w-max", tracked && "relative", className)}>
+        <div {...props} ref={listRef} role="tablist" onKeyDown={onListKeyDown} className={cn(listClasses[variant], "w-max", variant !== "underline" && "relative", className)}>
           {children}
         </div>
       </motion.div>
@@ -531,7 +533,6 @@ export function TabsTrigger({
     setValue,
     layoutId,
     variant,
-    icons,
     track,
     placed,
     tabStop,
@@ -602,7 +603,7 @@ export function TabsTrigger({
   // Tracked pills are placed in the list, so this wrapper must not be their
   // containing block. Server HTML can't measure, so until the first
   // measurement the pill fills the selected tab with CSS, like the others.
-  const tracked = icons === "selected" && placed;
+  const tracked = placed;
 
   return (
     <div className={cn("shrink-0", !tracked && "relative")}>
@@ -622,6 +623,7 @@ export function TabsTrigger({
           data-tabs-indicator=""
           layoutId={layoutId}
           layout
+          initial={false}
           style={{ borderRadius: 9999 }}
           className={cn("absolute inset-0 rounded-full bg-primary", indicatorClassName)}
         />

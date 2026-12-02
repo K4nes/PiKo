@@ -709,13 +709,10 @@ export default function Workspace() {
   }, [activeAgent?.id, effectiveModel]);
 
   const promptModels = useMemo(
-    () => [
-      { value: "", label: "App default" },
-      ...(state?.models ?? []).map((model) => ({
-        value: `${model.providerId}|${model.id}`,
-        label: `${model.providerId} / ${model.name}`,
-      })),
-    ],
+    () => (state?.models ?? []).map((model) => ({
+      value: `${model.providerId}|${model.id}`,
+      label: `${model.providerId} / ${model.name}`,
+    })),
     [state?.models],
   );
 
@@ -847,9 +844,9 @@ export default function Workspace() {
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden" onWheel={handleChatWheel}>
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background" onWheel={handleChatWheel}>
           <MessageScroller
-            className="mx-auto min-h-0 w-full max-w-3xl flex-1"
+            className="min-h-0 w-full flex-1 bg-background"
             viewportRef={scrollRef}
             label={`${activeAgent.name} thread`}
             busy={working}

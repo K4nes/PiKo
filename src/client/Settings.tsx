@@ -694,7 +694,7 @@ export default function Settings() {
                     placeholder="Search models"
                     className="w-64 shrink-0"
                     triggerClassName="h-9 px-3"
-                    inputClassName="h-9 text-xs"
+                    inputClassName="h-9 !text-xs"
                   />
                 </div>
               </section>
