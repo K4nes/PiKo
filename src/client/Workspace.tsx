@@ -698,13 +698,15 @@ export default function Workspace() {
   const activeTask = state?.tasks.find(
     (task) => task.recipientAgentId === activeAgent?.id && (task.status === "running" || task.status === "queued"),
   );
-  const activeModel = activeAgent?.modelProvider && activeAgent.modelId
+  const effectiveModel = activeAgent?.modelProvider && activeAgent.modelId
     ? `${activeAgent.modelProvider}|${activeAgent.modelId}`
-    : "";
+    : state?.settings.models.defaultProvider && state.settings.models.defaultModel
+      ? `${state.settings.models.defaultProvider}|${state.settings.models.defaultModel}`
+      : "";
 
   useEffect(() => {
-    setChatModel(activeModel);
-  }, [activeAgent?.id, activeModel]);
+    setChatModel(effectiveModel);
+  }, [activeAgent?.id, effectiveModel]);
 
   const promptModels = useMemo(
     () => [

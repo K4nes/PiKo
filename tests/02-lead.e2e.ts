@@ -20,6 +20,7 @@ test.describe('lead conversation', () => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
 
+    const initialHeight = await browser.evaluate(() => document.querySelector('form.prompt-input textarea')?.clientHeight ?? 0);
     await screen.getByLabel('Message Pi').fill('x'.repeat(500));
     const layout = await browser.evaluate(() => {
       const form = document.querySelector('form.prompt-input');
@@ -28,10 +29,12 @@ test.describe('lead conversation', () => {
         parent: form?.parentElement?.tagName,
         overflow: textarea ? textarea.scrollWidth - textarea.clientWidth : -1,
         sendInside: Boolean(form?.querySelector('[aria-label="Send message"]')),
+        height: textarea?.clientHeight ?? 0,
       };
     });
 
     expect(layout.parent).toBe('MAIN');
+    expect(layout.height).toBeGreaterThan(initialHeight);
     expect(layout.overflow).toBeLessThanOrEqual(1);
     expect(layout.sendInside).toBe(true);
   });

@@ -2575,3 +2575,33 @@ button {
   flex: none;
   margin-bottom: 12px;
 }
+
+.prompt-input > div[aria-hidden="true"] {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.model-combobox-field .model-trigger:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+}
+
+.model-trigger input:focus-visible {
+  outline: none;
+}
+
+.model-combobox-inline .model-trigger {
+  min-width: 0;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 2px;
+}
+
+.model-combobox-inline .model-trigger:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
+.model-combobox-inline .model-trigger:focus-within {
+  box-shadow: none;
+}

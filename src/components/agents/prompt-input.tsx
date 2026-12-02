@@ -468,6 +468,7 @@ export function PromptInput({
             ariaLabel={t("chooseModel")}
             placeholder={t("chooseModel")}
             side="top"
+            variant="inline"
             className="min-w-0 max-w-52"
             triggerClassName="h-8 px-2"
             inputClassName="h-8 min-w-0 text-xs"

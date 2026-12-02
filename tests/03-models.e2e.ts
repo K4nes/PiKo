@@ -37,6 +37,7 @@ test.describe('models settings', () => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
     const modelPicker = screen.getByRole('combobox', 'Model');
+    await expect(modelPicker).toHaveValue(`custom / ${model}`);
     await modelPicker.click();
     await modelPicker.fill('deepseek');
     const composerFocus = await browser.evaluate(() => ({

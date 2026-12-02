@@ -23,6 +23,7 @@ export function ModelCombobox({
   ariaLabel = "Model",
   placeholder = "Search models",
   side = "bottom",
+  variant = "field",
   className,
   triggerClassName,
   inputClassName,
@@ -33,16 +34,22 @@ export function ModelCombobox({
   ariaLabel?: string;
   placeholder?: string;
   side?: "top" | "bottom";
+  variant?: "field" | "inline";
   className?: string;
   triggerClassName?: string;
   inputClassName?: string;
 }) {
   return (
-    <Combobox value={value} onValueChange={onValueChange} className={className}>
-      <ComboboxTrigger className={cn("h-10 px-3", triggerClassName)}>
+    <Combobox
+      value={value}
+      onValueChange={onValueChange}
+      className={cn(variant === "inline" ? "model-combobox-inline" : "model-combobox-field", className)}
+    >
+      <ComboboxTrigger className={cn("model-trigger h-10 px-3", triggerClassName)}>
         <ComboboxInput
           aria-label={ariaLabel}
           placeholder={placeholder}
+          wrapperClassName={variant === "inline" ? "[&>svg]:hidden" : undefined}
           className={cn("h-10 text-sm", inputClassName)}
         />
       </ComboboxTrigger>
