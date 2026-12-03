@@ -1,9 +1,9 @@
 import { section } from "@earendil-works/pi-durable";
 import type { AppDatabase } from "./db.ts";
 
-export function companionSections(db: AppDatabase, workspaceFor: (agentId: string) => string) {
+export function pikoSections(db: AppDatabase, workspaceFor: (agentId: string) => string) {
   return [
-    section("companion", (input) => {
+    section("piko", (input) => {
       const agentId = db.agentIdForConversation(input.conversationId);
       if (!agentId) return "You are a member of this agent team. Be concise and use your tools when they help.";
       const agent = db.agentRow(agentId);

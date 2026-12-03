@@ -9,6 +9,38 @@ export type ModelSummary = {
   efforts: ReasoningLevel[];
 };
 
+type CatalogModel = {
+  id: string;
+  name?: string;
+  context_length?: number;
+  context_window?: number;
+  max_context_length?: number;
+  max_input_tokens?: number;
+  top_provider?: {
+    context_length?: number;
+    context_window?: number;
+  };
+};
+
+function isCatalogModel(value: unknown): value is CatalogModel {
+  if (!value || typeof value !== "object" || !("id" in value)) return false;
+  return typeof value.id === "string";
+}
+
+function positive(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function contextWindow(model: CatalogModel): number | null {
+  return positive(model.top_provider?.context_length)
+    ?? positive(model.top_provider?.context_window)
+    ?? positive(model.context_length)
+    ?? positive(model.context_window)
+    ?? positive(model.max_context_length)
+    ?? positive(model.max_input_tokens);
+}
+
 export async function listModels(baseUrl: string, apiKey: string): Promise<ModelSummary[]> {
   const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/models`, {
     headers: { authorization: `Bearer ${apiKey}` },
@@ -16,13 +48,11 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<Model
   if (!response.ok) throw new Error(`Model catalog failed (${response.status})`);
   const body = (await response.json()) as { data?: unknown[] };
   return (body.data ?? [])
-    .filter((model): model is { id: string; name?: string; context_length?: number; context_window?: number } =>
-      Boolean(model && typeof model === "object" && typeof (model as { id?: unknown }).id === "string"),
-    )
+    .filter(isCatalogModel)
     .map((model) => ({
       id: model.id,
       name: model.name ?? model.id,
-      contextWindow: model.context_length ?? model.context_window ?? null,
+      contextWindow: contextWindow(model),
       ...modelCapabilities(model.id, model),
     }));
 }

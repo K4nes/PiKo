@@ -55,6 +55,7 @@ export type TaskRow = {
 
 export type ProviderRow = {
   id: string;
+  name: string;
   base_url: string;
   sealed_key: string;
   updated_at: number;
@@ -101,7 +102,7 @@ const LEAD_SKILL: AgentSkill = {
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
-  general: { name: "Pi", timezone: "UTC", startPage: "last", reduceMotion: false },
+  general: { name: "PiKo", timezone: "UTC", startPage: "last", reduceMotion: false },
   appearance: { mode: "dark", family: "pi" },
   models: { defaultProvider: null, defaultModel: null },
 };
@@ -230,6 +231,7 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS providers (
         id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
         base_url TEXT NOT NULL,
         sealed_key TEXT NOT NULL,
         updated_at INTEGER NOT NULL
@@ -260,6 +262,7 @@ export class AppDatabase {
       "ALTER TABLE agents ADD COLUMN eye_color TEXT NOT NULL DEFAULT '#0b0b0b'",
       "ALTER TABLE agents ADD COLUMN skin TEXT",
       "ALTER TABLE agents ADD COLUMN reasoning TEXT NOT NULL DEFAULT 'auto'",
+      "ALTER TABLE providers ADD COLUMN name TEXT NOT NULL DEFAULT 'Custom'",
       "ALTER TABLE models ADD COLUMN reasoning INTEGER",
       "ALTER TABLE models ADD COLUMN efforts TEXT",
       "ALTER TABLE tasks ADD COLUMN submission_id TEXT",
@@ -289,6 +292,17 @@ export class AppDatabase {
     );
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
       this.#run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", key, JSON.stringify(value));
+    }
+    const general = this.#get<{ value: string }>("SELECT value FROM settings WHERE key = ?", "general");
+    if (general) {
+      const value = parseJson<AppSettings["general"]>(general.value, DEFAULT_SETTINGS.general);
+      if (value.name === "Pi") {
+        this.#run(
+          "UPDATE settings SET value = ? WHERE key = ?",
+          JSON.stringify({ ...value, name: "PiKo" }),
+          "general",
+        );
+      }
     }
   }
 
@@ -756,14 +770,15 @@ export class AppDatabase {
     ) ?? null;
   }
 
-  saveProvider(id: string, baseUrl: string, sealedKey: string, models: ModelInfo[]): void {
+  saveProvider(id: string, name: string, baseUrl: string, sealedKey: string, models: ModelInfo[]): void {
     const now = Date.now();
     this.db.exec("BEGIN");
     try {
       this.#run(
-        `INSERT INTO providers (id, base_url, sealed_key, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, sealed_key = excluded.sealed_key, updated_at = excluded.updated_at`,
+        `INSERT INTO providers (id, name, base_url, sealed_key, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url, sealed_key = excluded.sealed_key, updated_at = excluded.updated_at`,
         id,
+        name,
         baseUrl,
         sealedKey,
         now,
@@ -790,6 +805,7 @@ export class AppDatabase {
   providerFromRow(row: ProviderRow): Provider {
     return {
       id: row.id as Provider["id"],
+      name: row.id === "openrouter" ? "OpenRouter" : row.name.trim() || "Custom",
       baseUrl: row.base_url,
       hasKey: row.sealed_key.length > 0,
       connected: row.sealed_key.length > 0,

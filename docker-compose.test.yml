@@ -11,9 +11,9 @@ services:
       MODEL_ID: ${MODEL_ID:-deepseek-ai/DeepSeek-V4.1-Flash-1017}
       # Test stack only: no password and an unsandboxed shell for CI hosts without user namespaces.
       ALLOW_INSECURE_DEV: "1"
-      PI_ALLOW_UNSANDBOXED_BASH: "1"
+      PIKO_ALLOW_UNSANDBOXED_BASH: "1"
     volumes:
-      - pi-data:/data
+      - piko-data:/data
 
   test:
     build:
@@ -32,4 +32,4 @@ services:
     command: ["npx", "e2e", "run"]
 
 volumes:
-  pi-data:
+  piko-data:

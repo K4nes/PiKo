@@ -79,6 +79,7 @@ export type Task = {
 
 export type Provider = {
   id: "openrouter" | "custom";
+  name: string;
   baseUrl: string;
   hasKey: boolean;
   connected: boolean;

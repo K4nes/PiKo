@@ -25,6 +25,7 @@ import {
   testProvider,
   Unauthorized,
 } from "./api";
+import { providerLabel } from "./providerLabel";
 
 type ProviderId = "openrouter" | "custom";
 
@@ -237,7 +238,7 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
 }
 
 const THEMES = [
-  ["pi", "Pi"],
+  ["pi", "PiKo"],
   ["catppuccin", "Catppuccin"],
   ["tokyo", "Tokyo"],
   ["nord", "Nord"],
@@ -355,6 +356,7 @@ function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () =
 export default function Settings() {
   const [state, setState] = useState<AppState | null>(null);
   const [selected, setSelected] = useState<ProviderId>("openrouter");
+  const [providerName, setProviderName] = useState("OpenRouter");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
@@ -392,6 +394,9 @@ export default function Settings() {
 
   const provider: Provider | undefined = state?.providers.find((item) => item.id === selected);
   useEffect(() => {
+    setProviderName(selected === "openrouter" ? "OpenRouter" : (provider?.name ?? "Custom"));
+  }, [selected, provider?.name]);
+  useEffect(() => {
     setKey("");
     setMessage(null);
     setBaseUrl(
@@ -405,7 +410,7 @@ export default function Settings() {
     ? `${state.settings.models.defaultProvider}|${state.settings.models.defaultModel}`
     : "";
   const models = useMemo(
-    () => (state?.models ?? []).filter((model) => model.providerId === selected || selected === "openrouter"),
+    () => (state?.models ?? []).filter((model) => model.providerId === selected),
     [state?.models, selected],
   );
 
@@ -430,17 +435,18 @@ export default function Settings() {
     }
   }
 
-  async function connect() {
+  async function saveConnection() {
     setBusy(true);
-    setMessage({ tone: "info", text: "Saving connection…" });
+    setMessage({ tone: "info", text: "Saving provider…" });
     try {
       const result = await saveProvider(selected, {
+        name: selected === "custom" ? providerName : undefined,
         baseUrl: selected === "custom" ? baseUrl : undefined,
         key,
       });
       await load();
       setKey("");
-      setMessage({ tone: "ok", text: `Connected. ${result.models.length} models available.` });
+      setMessage({ tone: "ok", text: `Saved. ${result.models.length} models available.` });
     } catch (caught) {
       setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Save failed." });
     } finally {
@@ -483,7 +489,7 @@ export default function Settings() {
   const filteredNavItems = normalizedSettingsQuery
     ? navItems.filter((item) => item.label.toLowerCase().includes(normalizedSettingsQuery))
     : navItems;
-  const brandName = state.settings.general.name === "Pi" ? "PiKo" : state.settings.general.name;
+  const brandName = state.settings.general.name;
 
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground" data-testid="settings-shell">
@@ -592,7 +598,7 @@ export default function Settings() {
                 {view === "general"
                   ? "App preferences for this deployment."
                   : view === "models"
-                    ? "Providers, keys and the models Pi can use."
+                    ? "Providers, keys, and the models PiKo can use."
                     : view === "appearance"
                       ? "Mode and theme family."
                       : "What the team knows, and where it learned it."}
@@ -619,7 +625,8 @@ export default function Settings() {
             <aside className="provider-list" aria-label="Providers">
               <div className="provider-label">Providers</div>
               {PROVIDERS.map((item) => {
-                const connected = state.providers.find((entry) => entry.id === item.id)?.connected;
+                const saved = state.providers.find((entry) => entry.id === item.id);
+                const connected = saved?.connected;
                 return (
                   <button
                     key={item.id}
@@ -629,7 +636,7 @@ export default function Settings() {
                     onClick={() => setSelected(item.id)}
                   >
                     <span className="provider-dot" data-on={connected ? "yes" : "no"} />
-                    <span className="provider-name">{item.name}</span>
+                    <span className="provider-name">{item.id === "custom" ? saved?.name ?? item.name : item.name}</span>
                     <span className={connected ? "provider-tag" : "provider-state"}>
                       {connected ? "Connected" : "Not set"}
                     </span>
@@ -643,6 +650,22 @@ export default function Settings() {
                   <h2>Connection</h2>
                   <span className="section-count">{provider?.connected ? "Connected" : "Not connected"}</span>
                 </div>
+                {selected === "custom" ? (
+                  <div className="settings-row">
+                    <div className="row-copy">
+                      <div className="row-title">Provider name</div>
+                      <div className="row-help">Shown with this provider's models.</div>
+                    </div>
+                    <input
+                      className="settings-input"
+                      aria-label="Provider name"
+                      placeholder="Custom"
+                      value={providerName}
+                      onChange={(event) => setProviderName(event.target.value)}
+                      maxLength={40}
+                    />
+                  </div>
+                ) : null}
                 <div className="settings-row">
                   <div className="row-copy">
                     <div className="row-title">API key</div>
@@ -685,10 +708,10 @@ export default function Settings() {
                 </div>
                 <div className="settings-actions">
                   <button type="button" className="btn-secondary" disabled={busy} onClick={() => void testConnection()}>
-                    Test
+                    Test connection
                   </button>
-                  <button type="button" className="btn-primary" disabled={busy} onClick={() => void connect()}>
-                    Save connection
+                  <button type="button" className="btn-primary" disabled={busy} onClick={() => void saveConnection()}>
+                    Save only
                   </button>
                   {message ? (
                     <span className="form-message" data-tone={message.tone} role="status">
@@ -733,8 +756,8 @@ export default function Settings() {
                     onValueChange={(value) => void chooseModel(value)}
                     options={state.models.map((model) => ({
                       value: `${model.providerId}|${model.id}`,
-                      label: `${model.providerId} / ${model.name}`,
-                      searchText: `${model.providerId} ${model.id} ${model.name}`,
+                      label: `${providerLabel(model.providerId, state.providers)} / ${model.name}`,
+                      searchText: `${providerLabel(model.providerId, state.providers)} ${model.id} ${model.name}`,
                     }))}
                     ariaLabel="Chat model"
                     placeholder="Search models"

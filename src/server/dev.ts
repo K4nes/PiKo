@@ -4,7 +4,7 @@ import { createServer as createViteServer, type ViteDevServer } from "vite";
 import { loadConfig } from "./config.ts";
 import { AppDatabase } from "./db.ts";
 import { createApi } from "./app.ts";
-import { CompanionRuntime } from "./runtime.ts";
+import { PiKoRuntime } from "./runtime.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -12,7 +12,7 @@ async function main(): Promise<void> {
   config.port = Number(process.env.PORT ?? "5173");
 
   const db = new AppDatabase(config.dataDir);
-  const runtime = new CompanionRuntime(db, config);
+  const runtime = new PiKoRuntime(db, config);
   await runtime.start();
   const app = createApi(runtime, config);
   const listener = getRequestListener(app.fetch);
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   });
 
   server.listen(config.port, config.host, () => {
-    console.log(`Pi Companion dev server on http://${config.host}:${config.port}`);
+    console.log(`PiKo dev server on http://${config.host}:${config.port}`);
   });
 
   let stopping = false;

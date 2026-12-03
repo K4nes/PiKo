@@ -115,7 +115,7 @@ export default function Login() {
           ) : (
             <>
               <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-                Enter the password for this Pi deployment.
+                Enter the password for this PiKo deployment.
               </p>
               <form className="mt-5 grid gap-2" onSubmit={handleSubmit}>
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="login-password">

@@ -13,7 +13,7 @@ export type HandoffInput = {
   context: string;
 };
 
-export type CompanionActions = {
+export type PiKoActions = {
   db: AppDatabase;
   currentTask(api: ToolExecutionApi, context: Context): Promise<TaskRow | null>;
   handoff(input: HandoffInput): Promise<{ ok: true; taskId: string; recipient: string } | { ok: false; error: string }>;
@@ -111,7 +111,7 @@ async function fetchPublic(input: string, timeoutMs = 15_000): Promise<Response>
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "manual",
       headers: {
-        "user-agent": "Mozilla/5.0 (compatible; PiCompanion/1.0; +https://pi.dev)",
+        "user-agent": "Mozilla/5.0 (compatible; PiKo/1.0; +https://pi.dev)",
         accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
       },
     });
@@ -144,7 +144,7 @@ async function readLimited(response: Response, limit = 2_000_000): Promise<strin
   return text + decoder.decode();
 }
 
-export function createCompanionTools(actions: CompanionActions) {
+export function createPiKoTools(actions: PiKoActions) {
   const { db } = actions;
 
   const remember = defineTool({
@@ -312,7 +312,7 @@ export function createCompanionTools(actions: CompanionActions) {
   });
 
   return defineExtension({
-    name: "companion",
+    name: "piko",
     tools: [remember, recall, listAgents, handoff, createAgent, fetchUrl, webSearch],
   });
 }

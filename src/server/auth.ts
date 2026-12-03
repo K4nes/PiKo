@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AuthMode, AuthUser } from "../shared/types.ts";
 import type { Config } from "./config.ts";
 
-export const AUTH_COOKIE = "pi_session";
+export const AUTH_COOKIE = "piko_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 function signature(secret: string, value: string): string {

@@ -14,7 +14,8 @@ export const DEFAULT_TYPOGRAPHY: TypographyPreferences = {
   weight: 400,
 };
 
-const STORAGE_KEY = "pi.typography";
+const STORAGE_KEY = "piko.typography";
+const LEGACY_STORAGE_KEY = "pi.typography";
 
 function clampSize(value: unknown): number {
   const size = Number(value);
@@ -31,7 +32,8 @@ function normalizeWeight(value: unknown): FontWeight {
 
 export function readTypography(): TypographyPreferences {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+      ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_TYPOGRAPHY };
     const parsed = JSON.parse(raw) as Partial<TypographyPreferences>;
     return {

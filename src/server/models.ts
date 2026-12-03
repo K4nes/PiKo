@@ -16,7 +16,7 @@ function modelFromRow(row: ModelRow, baseUrl: string): Model<"openai-completions
     reasoning,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: row.context_window ?? 131_072,
+    contextWindow: row.context_window ?? 0,
     maxTokens: 32_768,
     compat: {
       supportsDeveloperRole: false,
@@ -33,11 +33,11 @@ function providerFromRows(
 ): Provider<"openai-completions"> {
   return createProvider({
     id: row.id,
-    name: row.id === "openrouter" ? "OpenRouter" : "Custom",
+    name: row.id === "openrouter" ? "OpenRouter" : row.name.trim() || "Custom",
     baseUrl: row.base_url,
     auth: {
       apiKey: {
-        name: row.id === "openrouter" ? "OpenRouter API key" : "Custom API key",
+        name: row.id === "openrouter" ? "OpenRouter API key" : `${row.name.trim() || "Custom"} API key`,
         resolve: async () => {
           const current = db.provider(row.id);
           if (!current || !current.sealed_key) return undefined;

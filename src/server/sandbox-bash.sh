@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "${PI_ALLOW_UNSANDBOXED_BASH:-0}" = "1" ]; then
-  exec env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" HOME="$PWD" PI_WORKSPACE="$PWD" /bin/bash "$@"
+if [ "${PIKO_ALLOW_UNSANDBOXED_BASH:-0}" = "1" ]; then
+  exec env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" HOME="$PWD" PIKO_WORKSPACE="$PWD" /bin/bash "$@"
 fi
 
 if ! command -v bwrap >/dev/null 2>&1; then
-  echo "bubblewrap (bwrap) is required for agent bash. Install it, or set PI_ALLOW_UNSANDBOXED_BASH=1 in an isolated test environment." >&2
+  echo "bubblewrap (bwrap) is required for agent bash. Install it, or set PIKO_ALLOW_UNSANDBOXED_BASH=1 in an isolated test environment." >&2
   exit 126
 fi
 
@@ -26,7 +26,7 @@ for part in "${parts[@]}"; do
 done
 
 args+=(--proc /proc --dev /dev --tmpfs /tmp)
-args+=(--clearenv --setenv PATH "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" --setenv HOME "$ws" --setenv PWD "$ws" --setenv PI_WORKSPACE /workspace)
+args+=(--clearenv --setenv PATH "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" --setenv HOME "$ws" --setenv PWD "$ws" --setenv PIKO_WORKSPACE /workspace)
 args+=(--bind "$ws" "$ws" --bind "$ws" /workspace --chdir "$ws")
 
 exec bwrap "${args[@]}" /bin/bash "$@"

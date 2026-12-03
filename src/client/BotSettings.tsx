@@ -6,6 +6,7 @@ import type { Agent, AppState, FaceShape } from "../shared/types";
 import { deleteAgent, updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { MemoryList } from "./Memory";
+import { providerLabel } from "./providerLabel";
 import { ModelCombobox } from "@/components/agents/model-combobox";
 import { Button } from "@/components/motion/button";
 import { ColorSelector, ColorSelectorItem, ColorSelectorLabel, ColorSelectorList } from "@/components/motion/color-selector";
@@ -196,8 +197,8 @@ export function BotSettings({
                     { value: "", label: "App default" },
                     ...state.models.map((item) => ({
                       value: `${item.providerId}|${item.id}`,
-                      label: `${item.providerId} / ${item.name}`,
-                      searchText: `${item.providerId} ${item.id} ${item.name}`,
+                      label: `${providerLabel(item.providerId, state.providers)} / ${item.name}`,
+                      searchText: `${providerLabel(item.providerId, state.providers)} ${item.id} ${item.name}`,
                     })),
                   ]}
                   ariaLabel="Agent model"

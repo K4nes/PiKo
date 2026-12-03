@@ -19,6 +19,7 @@ import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearanc
 import { AgentFace } from "./AgentFace";
 import { BotSettings } from "./BotSettings";
 import { NewAgent } from "./NewAgent";
+import { providerLabel } from "./providerLabel";
 import { Button } from "@/components/motion/button";
 import {
   DropdownMenu,
@@ -49,6 +50,17 @@ function useMediaQuery(query: string): boolean {
     return () => media.removeEventListener("change", update);
   }, [query]);
   return matches;
+}
+
+const ACTIVE_AGENT_STORAGE = "piko.activeAgent";
+const LEGACY_ACTIVE_AGENT_STORAGE = "pi.activeAgent";
+
+function activeAgentFromStorage(): string | null {
+  const current = window.localStorage.getItem(ACTIVE_AGENT_STORAGE);
+  if (current) return current;
+  const legacy = window.localStorage.getItem(LEGACY_ACTIVE_AGENT_STORAGE);
+  if (legacy) window.localStorage.setItem(ACTIVE_AGENT_STORAGE, legacy);
+  return legacy;
 }
 
 function useElapsed(active: boolean): number {
@@ -232,10 +244,6 @@ function AgentRow({
           <span className="truncate text-xs font-semibold text-foreground">{agent.name}</span>
           {agent.state === "working" || agent.state === "queued" ? (
             <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{time(Date.now())}</span>
-          ) : agent.lead ? (
-            <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-accent-foreground">
-              Lead
-            </span>
           ) : null}
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
@@ -732,7 +740,7 @@ export default function Workspace() {
   const load = useCallback(async (agentId?: string | null) => {
     const previousActive = activeRef.current;
     try {
-      let next = await getState(agentId ?? localStorage.getItem("pi.activeAgent") ?? undefined);
+      let next = await getState(agentId ?? activeAgentFromStorage() ?? undefined);
       if (!agentId && next.settings.general.startPage === "settings") {
         window.location.assign("/settings");
         return;
@@ -744,7 +752,7 @@ export default function Workspace() {
       setState(next);
       setActiveId(next.activeAgentId);
       activeRef.current = next.activeAgentId;
-      localStorage.setItem("pi.activeAgent", next.activeAgentId);
+      localStorage.setItem(ACTIVE_AGENT_STORAGE, next.activeAgentId);
       document.documentElement.dataset.reduceMotion = String(next.settings.general.reduceMotion);
       applyAppearance(next.settings.appearance);
       document.title = next.settings.general.name;
@@ -874,9 +882,9 @@ export default function Workspace() {
   const promptModels = useMemo(
     () => (state?.models ?? []).map((model) => ({
       value: `${model.providerId}|${model.id}`,
-      label: `${model.providerId} / ${model.name}`,
+      label: `${providerLabel(model.providerId, state?.providers ?? [])} / ${model.name}`,
     })),
-    [state?.models],
+    [state?.models, state?.providers],
   );
 
   function handleChatWheel(event: WheelEvent<HTMLElement>) {
@@ -1000,7 +1008,7 @@ export default function Workspace() {
   const runningSpecialists = state.agents.filter(
     (agent) => !agent.lead && (agent.state === "working" || agent.state === "queued"),
   ).length;
-  const brandName = state.settings.general.name === "Pi" ? "PiKo" : state.settings.general.name;
+  const brandName = state.settings.general.name;
 
   return (
     <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-background text-foreground" data-testid="app-shell">
@@ -1118,7 +1126,11 @@ export default function Workspace() {
                     </span>
                   </div>
                   <p className="truncate text-[11px] text-muted-foreground">
-                    {activeAgent.purpose || (activeAgent.lead ? "Orchestrates tasks and delegates to specialists" : "Ready to assist")}
+                    {activeAgent.purpose && !(activeAgent.lead && activeAgent.purpose.trim().toLowerCase() === "lead")
+                      ? activeAgent.purpose
+                      : activeAgent.lead
+                        ? "Orchestrates tasks and delegates to specialists"
+                        : "Ready to assist"}
                   </p>
                 </div>
               </div>
@@ -1254,7 +1266,7 @@ export default function Workspace() {
           if (!lead) return;
           activeRef.current = lead.id;
           setActiveId(lead.id);
-          localStorage.setItem("pi.activeAgent", lead.id);
+          localStorage.setItem(ACTIVE_AGENT_STORAGE, lead.id);
           setLiveText("");
           setLiveActivity([]);
           void load(lead.id);

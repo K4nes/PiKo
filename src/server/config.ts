@@ -14,7 +14,6 @@ export type Config = {
     apiKey: string | null;
     id: string | null;
     name: string | null;
-    contextWindow: number | null;
   };
 };
 
@@ -39,6 +38,7 @@ function authSecret(dir: string): string {
   return generated;
 }
 
+// Keep this salt stable: changing it makes stored provider keys unreadable.
 function derive(secret: string, purpose: string): string {
   return Buffer.from(hkdfSync("sha256", secret, "pi-companion", purpose, 32)).toString("hex");
 }
@@ -73,7 +73,6 @@ export function loadConfig(): Config {
       apiKey: env("MODEL_API_KEY") ?? env("OPENROUTER_API_KEY"),
       id: env("MODEL_ID"),
       name: env("MODEL_NAME"),
-      contextWindow: env("MODEL_CONTEXT_WINDOW") ? Number(env("MODEL_CONTEXT_WINDOW")) : null,
     },
   };
 }

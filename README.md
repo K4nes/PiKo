@@ -1,6 +1,6 @@
-# Pi Companion
+# PiKo
 
-Pi Companion is a self-hosted workspace for a small team of persistent AI agents.
+PiKo is a self-hosted workspace for a small team of persistent AI agents.
 
 Pi is the lead. You chat with Pi. Pi can create specialist agents on request. Each agent keeps its own conversation, model, instructions, and memory. Agents can hand a task to another agent and return the result to the caller's thread.
 
@@ -15,6 +15,7 @@ The app runs as one Node.js process with two SQLite databases. It is designed fo
 - **Reasoning effort.** The composer starts at Auto and offers the levels the selected model supports. The choice is stored on the active agent.
 - **Distinct agents.** New agents get a random face and colors that differ from the lead.
 - **Tools.** Agents can use `read`, `write`, `edit`, `bash`, `fetch_url`, `web_search`, `remember`, `recall`, `list_agents`, and `handoff`. Only the lead has `create_agent`.
+- **Models.** Use OpenRouter or a named custom OpenAI-compatible provider. The provider catalog supplies model ids, names, and context windows.
 - **Local first.** The API and the React client are served by the same process. Data stays on your disk.
 - **Optional password login.** Use a password before exposing the server.
 
@@ -31,7 +32,7 @@ On Debian or Ubuntu:
 sudo apt install bubblewrap
 ```
 
-The server fails closed for agent bash when `bubblewrap` is missing. `PI_ALLOW_UNSANDBOXED_BASH=1` is for isolated test hosts only.
+The server fails closed for agent bash when `bubblewrap` is missing. `PIKO_ALLOW_UNSANDBOXED_BASH=1` is for isolated test hosts only.
 
 ## Quick start
 
@@ -69,6 +70,23 @@ MODEL_NAME=DeepSeek V4.1 Flash
 
 A task can visit each agent once. There is no numeric handoff limit.
 
+## Models and providers
+
+Open **Settings → Models** to configure a provider.
+
+1. Choose **OpenRouter** or **Custom**.
+2. For Custom, set:
+   - **Provider name**: shown beside this provider's models. Defaults to `Custom`.
+   - **Base URL**: an OpenAI-compatible endpoint such as `https://api.example.com/v1`.
+   - **API key**.
+3. Choose **Test connection** to check the endpoint without saving.
+4. Choose **Save only** to encrypt and store the key, save the provider name and URL, and fetch the provider catalog.
+5. Select the default chat model. An agent can override it in its Profile settings.
+
+OpenRouter uses `https://openrouter.ai/api/v1`. A custom provider must expose `GET /models` and the OpenAI-compatible chat API.
+
+The Models screen shows each provider's catalog separately. Context windows come from provider metadata (`context_length`, `context_window`, `top_provider`, or equivalent fields). PiKo does not accept a manual context-window override. A model whose provider omits the value is left unknown.
+
 ## Configuration
 
 Copy `.env.example` to `.env` for local work.
@@ -81,12 +99,12 @@ Copy `.env.example` to `.env` for local work.
 | `HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `APP_PASSWORD`. |
 | `PORT` | `8787` | HTTP port. |
 | `MODEL_BASE_URL` | unset | OpenAI-compatible base URL for the first provider. |
-| `MODEL_API_KEY` | unset | Key for that provider. |
+| `MODEL_API_KEY` | unset | Key for that provider. Falls back to `OPENROUTER_API_KEY`. |
+| `OPENROUTER_API_KEY` | unset | Alternative key source for the first-run provider. |
 | `MODEL_ID` | unset | Model id. |
 | `MODEL_NAME` | `MODEL_ID` | Display name for that model. |
-| `MODEL_CONTEXT_WINDOW` | unset | Context window for that model. |
 | `ALLOW_INSECURE_DEV` | unset | Test hosts only: allow a non-loopback `HOST` without a password. |
-| `PI_ALLOW_UNSANDBOXED_BASH` | unset | Test hosts only: skip `bubblewrap` for agent bash. |
+| `PIKO_ALLOW_UNSANDBOXED_BASH` | unset | Test hosts only: skip `bubblewrap` for agent bash. |
 
 ## Tests
 
@@ -96,7 +114,7 @@ Native browser tests:
 npm run test:e2e
 ```
 
-The suite starts the app on `http://127.0.0.1:5173`, resets test data, and runs 36 tests. Model-backed tests need `MODEL_API_KEY`. The suite defaults to River's OpenAI-compatible endpoint and `deepseek-ai/DeepSeek-V4.1-Flash-1017`.
+The suite starts the app on `http://127.0.0.1:5173`, resets test data before each test, and runs 36 tests, including the smoke test in `tests/example.e2e.ts`. Model-backed tests need `MODEL_API_KEY`. The suite defaults to River's OpenAI-compatible endpoint and `deepseek-ai/DeepSeek-V4.1-Flash-1017`.
 
 Run one file or watch it:
 
@@ -129,7 +147,7 @@ Build and run:
 ```bash
 npm ci
 npm run build
-APP_PASSWORD=... KEY_ENCRYPTION_SECRET=... DATA_DIR=/var/lib/pi-companion npm start
+APP_PASSWORD=... KEY_ENCRYPTION_SECRET=... DATA_DIR=/var/lib/piko npm start
 ```
 
 The server listens on `127.0.0.1:8787` by default. Put a TLS reverse proxy in front. The session cookie is marked `Secure` when the request uses HTTPS or `X-Forwarded-Proto: https`.
@@ -137,13 +155,13 @@ The server listens on `127.0.0.1:8787` by default. Put a TLS reverse proxy in fr
 Docker:
 
 ```bash
-docker build -t pi-companion .
-docker run -d --name pi-companion \
+docker build -t piko .
+docker run -d --name piko \
   -p 8787:8787 \
-  -e APP_PASSWORD='choose-a-password' \
-  -e KEY_ENCRYPTION_SECRET='keep-this-stable' \
-  -v pi-data:/data \
-  pi-companion
+  -e APP_PASSWORD='replace-with-a-strong-password' \
+  -e KEY_ENCRYPTION_SECRET='replace-with-a-stable-random-secret' \
+  -v piko-data:/data \
+  piko
 ```
 
 The image binds `0.0.0.0`, so it requires `APP_PASSWORD`. Health check:
@@ -190,18 +208,18 @@ Browser (React SPA)
   v
 Node.js process
   +-- Hono API and session auth
-  +-- CompanionRuntime
+  +-- PiKoRuntime
   |     +-- Pi Harness  ->  pi.sqlite
   |     +-- AppDatabase ->  app.sqlite
   +-- per-agent workspaces under DATA_DIR
 ```
 
-Pi owns the durable execution path. The app owns roster, memory, tasks, settings, providers, and the mapping from agent id to Pi conversation id.
+Pi Durable owns the execution path. PiKo owns the roster, memory, tasks, settings, providers and models, and the mapping from agent id to Pi conversation id.
 
 ## Troubleshooting
 
 - **Port already in use:** `PORT=5174 npm run dev`, or stop the process with `lsof -i :5173`.
-- **Model error:** open Settings → Models, test the connection, and set a default model.
-- **Agent bash fails immediately:** install `bubblewrap`. Use `PI_ALLOW_UNSANDBOXED_BASH=1` only in an isolated test environment.
-- **Tests cannot call the model:** check `MODEL_API_KEY`, `MODEL_BASE_URL`, and `MODEL_ID` in `.env`.
+- **Model error:** open Settings → Models, use **Test connection**, then **Save only**, and set a default model.
+- **Agent bash fails immediately:** install `bubblewrap`. Use `PIKO_ALLOW_UNSANDBOXED_BASH=1` only in an isolated test environment.
+- **Tests cannot call the model:** check `MODEL_API_KEY` or `OPENROUTER_API_KEY`, plus `MODEL_BASE_URL` and `MODEL_ID`, in `.env`.
 - **Password reset:** changing `APP_PASSWORD` invalidates old sessions. Provider keys stay readable while `KEY_ENCRYPTION_SECRET` or `secret.key` is unchanged.

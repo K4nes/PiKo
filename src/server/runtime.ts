@@ -28,9 +28,9 @@ import type { AppSettings, AppState, Entry, ModelInfo, Provider } from "../share
 import type { Config } from "./config.ts";
 import { AppDatabase, LEAD_ID, type AgentRow, type TaskRow } from "./db.ts";
 import { buildModels } from "./models.ts";
-import { companionSections } from "./prompt.ts";
+import { pikoSections } from "./prompt.ts";
 import { openSecret, sealSecret } from "./secrets.ts";
-import { createCompanionTools, type CompanionActions } from "./tools.ts";
+import { createPiKoTools, type PiKoActions } from "./tools.ts";
 import { ConfinedExecutionEnv } from "./sandbox.ts";
 import { listModels, testProvider } from "./providers.ts";
 import { modelCapabilities } from "../shared/model-capabilities.ts";
@@ -142,7 +142,7 @@ function recordTime(record: EntryRecord, fallback: number): number {
   return typeof data.at === "number" ? data.at : fallback;
 }
 
-export class CompanionRuntime {
+export class PiKoRuntime {
   readonly db: AppDatabase;
   readonly config: Config;
   readonly dataDir: string;
@@ -151,7 +151,7 @@ export class CompanionRuntime {
   #models!: Models;
   #registry = createRegistry();
   #coding = createCodingTools();
-  #companion!: Extension;
+  #piko!: Extension;
   #conversations = new Map<string, Conversation>();
   #creating = new Map<string, Promise<Conversation>>();
   #observers = new Map<string, Observer>();
@@ -169,14 +169,14 @@ export class CompanionRuntime {
 
   async start(): Promise<void> {
     this.db.seed();
-    this.#companion = createCompanionTools(this.#actions());
+    this.#piko = createPiKoTools(this.#actions());
     await this.#seedEnvironmentModel();
     this.#models = buildModels(this.db, this.config.encryptionSecret);
     this.#registry.install(this.#coding);
     this.#registry.install(defineExtension({
-      name: "companion",
-      tools: this.#companion.tools,
-      sections: companionSections(this.db, (agentId) => this.workspaceFor(agentId)),
+      name: "piko",
+      tools: this.#piko.tools,
+      sections: pikoSections(this.db, (agentId) => this.workspaceFor(agentId)),
     }));
     await this.#open();
     this.#harness.resume();
@@ -213,16 +213,16 @@ export class CompanionRuntime {
   }
 
   async #seedEnvironmentModel(): Promise<void> {
-    const { baseUrl, apiKey, id, name, contextWindow } = this.config.model;
+    const { baseUrl, apiKey, id, name } = this.config.model;
     if (!baseUrl || !apiKey || !id) return;
     if (this.db.providers().length > 0) return;
     const sealed = await sealSecret(apiKey, this.config.encryptionSecret);
     const capabilities = modelCapabilities(id);
-    this.db.saveProvider("custom", baseUrl, sealed, [{
+    this.db.saveProvider("custom", "Custom", baseUrl, sealed, [{
       providerId: "custom",
       id,
       name: name ?? id,
-      contextWindow,
+      contextWindow: null,
       ...capabilities,
     }]);
     const settings = this.db.settings();
@@ -241,7 +241,7 @@ export class CompanionRuntime {
     return this.db.settings();
   }
 
-  #actions(): CompanionActions {
+  #actions(): PiKoActions {
     return {
       db: this.db,
       currentTask: (api, context) => this.#currentTask(api, context),
@@ -296,7 +296,7 @@ export class CompanionRuntime {
       && info.efforts.includes(agent.reasoning)
       ? agent.reasoning
       : null;
-    const createAgent = this.#companion.tools?.find((tool) => tool.name === "create_agent");
+    const createAgent = this.#piko.tools?.find((tool) => tool.name === "create_agent");
     await conversation.configure({
       ...(model ? { model } : {}),
       thinkingLevel,
@@ -717,7 +717,7 @@ export class CompanionRuntime {
     return false;
   }
 
-  async #currentTask(api: Parameters<CompanionActions["currentTask"]>[0], context: Context): Promise<TaskRow | null> {
+  async #currentTask(api: Parameters<PiKoActions["currentTask"]>[0], context: Context): Promise<TaskRow | null> {
     const agentId = this.db.agentIdForConversation(api.conversationId);
     if (!agentId) return null;
     const record = await api.getTask(api.taskId, context);
@@ -1008,7 +1008,10 @@ export class CompanionRuntime {
     this.#configured.clear();
   }
 
-  async saveProvider(id: string, body: { baseUrl?: string; key?: string }): Promise<{ provider: Provider; models: ModelInfo[] }> {
+  async saveProvider(
+    id: string,
+    body: { name?: string; baseUrl?: string; key?: string },
+  ): Promise<{ provider: Provider; models: ModelInfo[] }> {
     if (id !== "openrouter" && id !== "custom") throw new Error("Unknown provider.");
     const baseUrl = id === "openrouter" ? "https://openrouter.ai/api/v1" : (body.baseUrl ?? "").trim();
     if (id === "custom") {
@@ -1021,17 +1024,20 @@ export class CompanionRuntime {
       if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Base URL must be http or https.");
     }
     const existing = this.db.provider(id);
+    const name = id === "openrouter"
+      ? "OpenRouter"
+      : (body.name?.trim() || existing?.name.trim() || "Custom");
+    if (name.length > 40) throw new Error("Provider name must be 40 characters or fewer.");
     const incoming = body.key?.trim() ?? "";
     const key = incoming
       ? incoming
       : existing && sameBase(existing.base_url, baseUrl)
         ? await openSecret(existing.sealed_key, this.config.encryptionSecret)
         : (() => { throw new Error("API key required for a new base URL."); })();
-    await testProvider(id, baseUrl, key);
     const models = await listModels(baseUrl, key);
     if (models.length === 0) throw new Error("The endpoint returned no models.");
     const sealed = await sealSecret(key, this.config.encryptionSecret);
-    this.db.saveProvider(id, baseUrl, sealed, models.map((model) => ({
+    this.db.saveProvider(id, name, baseUrl, sealed, models.map((model) => ({
       providerId: id,
       id: model.id,
       name: model.name,

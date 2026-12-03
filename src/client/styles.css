@@ -87,7 +87,8 @@
   --color-bubble-ink: #e6edf7;
   --color-accent: #3a63b8;
   --color-primary-ink: #f4f7fc;
-  --color-accent-soft: rgba(58, 99, 184, 0.18);
+  --color-accent-ink: #a5c4fa;
+  --color-accent-soft: rgba(58, 99, 184, 0.22);
   --color-online: #4ade80;
   --color-danger: #f87171;
   --radius-xs: 8px;
@@ -2003,7 +2004,7 @@ button {
   --light-accent: #2563eb;
   --color-ground: #0d111a; --color-surface: #131a27; --color-raised: #1c2638; --color-sunken: #0a0e16;
   --color-border: #233047; --color-border-strong: #314261; --color-ink: #e6edf7; --color-muted: #94a3b8; --color-faint: #64748b;
-  --color-accent: #3a63b8; --color-primary-ink: #f4f7fc; --color-bubble: #1e2b42; --color-bubble-ink: #e6edf7;
+  --color-accent: #3a63b8; --color-primary-ink: #f4f7fc; --color-accent-ink: #a5c4fa; --color-bubble: #1e2b42; --color-bubble-ink: #e6edf7;
 }
 :root[data-family="catppuccin"] {
   --light-accent: #7c3aed;
@@ -2078,7 +2079,7 @@ button {
   --color-sunken: var(--light-sunken); --color-border: var(--light-border); --color-border-strong: var(--light-border-strong);
   --color-ink: var(--light-ink); --color-muted: var(--light-muted); --color-faint: var(--light-faint);
   --color-bubble: #181e2c; --color-bubble-ink: #ffffff;
-  --color-accent: var(--light-accent); --color-primary-ink: #ffffff;
+  --color-accent: var(--light-accent); --color-primary-ink: #ffffff; --color-accent-ink: #1d4ed8;
   --color-online: #16a34a; --color-danger: #e11d48;
 }
 @media (prefers-color-scheme: light) {
@@ -2268,7 +2269,7 @@ button {
   --muted: var(--color-raised);
   --muted-foreground: var(--color-muted);
   --accent: var(--color-accent-soft);
-  --accent-foreground: var(--color-accent);
+  --accent-foreground: var(--color-accent-ink, var(--color-accent));
   --destructive: var(--color-danger);
   --border: var(--color-border);
   --border-strong: var(--color-border-strong);

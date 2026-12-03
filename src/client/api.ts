@@ -49,7 +49,7 @@ export function testProvider(
 
 export function saveProvider(
   id: string,
-  body: { baseUrl?: string; key?: string },
+  body: { name?: string; baseUrl?: string; key?: string },
 ): Promise<{ provider: unknown; models: unknown[] }> {
   return jsonRequest(`/api/providers/${id}`, {
     method: "PUT",

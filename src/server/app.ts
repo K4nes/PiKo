@@ -2,13 +2,13 @@ import { Hono } from "hono";
 import type { AuthUser } from "../shared/types.ts";
 import { authMode, authenticate, checkPassword, clearSessionCookie, sessionCookie } from "./auth.ts";
 import type { Config } from "./config.ts";
-import type { CompanionRuntime } from "./runtime.ts";
+import type { PiKoRuntime } from "./runtime.ts";
 
 type AppEnv = {
   Variables: { user: AuthUser };
 };
 
-export function createApi(runtime: CompanionRuntime, config: Config) {
+export function createApi(runtime: PiKoRuntime, config: Config) {
   const app = new Hono<AppEnv>();
 
   app.get("/api/health", (c) => c.json({
@@ -117,7 +117,7 @@ export function createApi(runtime: CompanionRuntime, config: Config) {
 
   app.patch("/api/agents/:id", async (c) => {
     try {
-      const body = await c.req.json() as Parameters<CompanionRuntime["updateAgent"]>[1];
+      const body = await c.req.json() as Parameters<PiKoRuntime["updateAgent"]>[1];
       const agent = await runtime.updateAgent(c.req.param("id"), body);
       return c.json({ agent: runtime.db.agentFromRow(agent, runtime.db.agentState(agent.id)) });
     } catch (error) {
@@ -136,7 +136,7 @@ export function createApi(runtime: CompanionRuntime, config: Config) {
 
   app.post("/api/agents", async (c) => {
     try {
-      const body = await c.req.json() as Parameters<CompanionRuntime["createAgent"]>[0];
+      const body = await c.req.json() as Parameters<PiKoRuntime["createAgent"]>[0];
       const agent = await runtime.createAgent(body);
       return c.json({ agent: runtime.db.agentFromRow(agent, runtime.db.agentState(agent.id)) }, 201);
     } catch (error) {
@@ -152,7 +152,7 @@ export function createApi(runtime: CompanionRuntime, config: Config) {
 
   app.put("/api/providers/:id", async (c) => {
     try {
-      const body = await c.req.json().catch(() => ({})) as { baseUrl?: string; key?: string };
+      const body = await c.req.json().catch(() => ({})) as { name?: string; baseUrl?: string; key?: string };
       return c.json(await runtime.saveProvider(c.req.param("id"), body));
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message : "Save failed." }, 400);

@@ -4,6 +4,7 @@ import type { AppState } from "../shared/types";
 import { randomAppearance, type AgentAppearance } from "../shared/appearance";
 import { createAgent } from "./api";
 import { AgentFace } from "./AgentFace";
+import { providerLabel } from "./providerLabel";
 import { Button } from "@/components/motion/button";
 import { Drawer } from "@/components/motion/drawer";
 import { Input } from "@/components/motion/input";
@@ -123,7 +124,7 @@ export function NewAgent({
               <SelectItem value="">App default</SelectItem>
               {state.models.map((item) => (
                 <SelectItem key={`${item.providerId}:${item.id}`} value={`${item.providerId}|${item.id}`}>
-                  {item.providerId} / {item.name}
+                  {providerLabel(item.providerId, state.providers)} / {item.name}
                 </SelectItem>
               ))}
             </SelectContent>
