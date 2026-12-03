@@ -9,8 +9,11 @@ import type {
   MemoryFact,
   ModelInfo,
   Provider,
+  ReasoningLevel,
   Task,
 } from "../shared/types.ts";
+import { AVATARS, FACE_SHAPES, randomAppearance } from "../shared/appearance.ts";
+import { modelCapabilities } from "../shared/model-capabilities.ts";
 
 export type AgentRow = {
   id: string;
@@ -22,6 +25,7 @@ export type AgentRow = {
   face_color: string;
   eye_color: string;
   skin: string | null;
+  reasoning: ReasoningLevel;
   lead: number;
   model_provider: string | null;
   model_id: string | null;
@@ -61,6 +65,8 @@ export type ModelRow = {
   model_id: string;
   name: string;
   context_window: number | null;
+  reasoning: number | null;
+  efforts: string | null;
 };
 
 export type MemoryRow = {
@@ -73,10 +79,7 @@ export type MemoryRow = {
   updated_at: number;
 };
 
-const AVATARS = ["amber", "teal", "violet", "blue", "rose", "green"];
-const FACE_SHAPES: FaceShape[] = ["flat", "soft", "round", "squared", "3d"];
-const DEFAULT_FACE_COLOR = "#e7a23c";
-const DEFAULT_EYE_COLOR = "#0b0b0b";
+const REASONING_LEVELS: ReasoningLevel[] = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const FAMILIES = ["pi", "catppuccin", "tokyo", "nord", "gruvbox", "rose", "kanagawa", "solarized", "dracula", "everforest", "ayu", "onedark"];
 
 const SKILLS: AgentSkill[] = [
@@ -117,6 +120,12 @@ function faceShape(value: unknown, fallback: FaceShape): FaceShape {
 
 function faceColor(value: unknown, fallback: string): string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
+function reasoningLevel(value: unknown, fallback: ReasoningLevel): ReasoningLevel {
+  return typeof value === "string" && REASONING_LEVELS.includes(value as ReasoningLevel)
+    ? (value as ReasoningLevel)
+    : fallback;
 }
 
 function skinValue(value: unknown, fallback: string | null): string | null {
@@ -179,6 +188,7 @@ export class AppDatabase {
         face_color TEXT NOT NULL DEFAULT '#e7a23c',
         eye_color TEXT NOT NULL DEFAULT '#0b0b0b',
         skin TEXT,
+        reasoning TEXT NOT NULL DEFAULT 'auto',
         lead INTEGER NOT NULL DEFAULT 0,
         model_provider TEXT,
         model_id TEXT,
@@ -229,6 +239,8 @@ export class AppDatabase {
         model_id TEXT NOT NULL,
         name TEXT NOT NULL,
         context_window INTEGER,
+        reasoning INTEGER,
+        efforts TEXT,
         PRIMARY KEY (provider_id, model_id)
       );
       CREATE TABLE IF NOT EXISTS agent_sessions (
@@ -238,11 +250,18 @@ export class AppDatabase {
       );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
+    if (!this.#get<{ value: string }>("SELECT value FROM meta WHERE key = ?", "reasoning_auto_default")) {
+      this.#run("UPDATE agents SET reasoning = 'auto' WHERE reasoning = 'off'");
+      this.#run("INSERT INTO meta (key, value) VALUES (?, ?)", "reasoning_auto_default", "1");
+    }
     for (const statement of [
       "ALTER TABLE agents ADD COLUMN face_shape TEXT NOT NULL DEFAULT 'round'",
       "ALTER TABLE agents ADD COLUMN face_color TEXT NOT NULL DEFAULT '#e7a23c'",
       "ALTER TABLE agents ADD COLUMN eye_color TEXT NOT NULL DEFAULT '#0b0b0b'",
       "ALTER TABLE agents ADD COLUMN skin TEXT",
+      "ALTER TABLE agents ADD COLUMN reasoning TEXT NOT NULL DEFAULT 'auto'",
+      "ALTER TABLE models ADD COLUMN reasoning INTEGER",
+      "ALTER TABLE models ADD COLUMN efforts TEXT",
       "ALTER TABLE tasks ADD COLUMN submission_id TEXT",
       "ALTER TABLE tasks ADD COLUMN pi_task_id TEXT",
     ]) {
@@ -334,9 +353,10 @@ export class AppDatabase {
       instructions: row.instructions,
       avatar: row.avatar,
       faceShape: row.face_shape ?? "round",
-      faceColor: row.face_color ?? DEFAULT_FACE_COLOR,
-      eyeColor: row.eye_color ?? DEFAULT_EYE_COLOR,
+      faceColor: row.face_color ?? "#e7a23c",
+      eyeColor: row.eye_color ?? "#0b0b0b",
       skin: row.skin ?? null,
+      reasoning: reasoningLevel(row.reasoning, "auto"),
       lead: row.lead === 1,
       modelProvider: row.model_provider,
       modelId: row.model_id,
@@ -355,6 +375,7 @@ export class AppDatabase {
     faceColor?: string;
     eyeColor?: string;
     skin?: string | null;
+    reasoning?: ReasoningLevel;
     modelProvider?: string | null;
     modelId?: string | null;
   }): AgentRow {
@@ -368,14 +389,34 @@ export class AppDatabase {
     if (provider && model && !this.model(provider, model)) throw new Error("That model is not available.");
     const now = Date.now();
     const id = crypto.randomUUID();
-    const avatar = AVATARS.includes(body.avatar ?? "") ? body.avatar! : "teal";
-    const shape = faceShape(body.faceShape, "round");
-    const color = faceColor(body.faceColor, DEFAULT_FACE_COLOR);
-    const eyes = faceColor(body.eyeColor, DEFAULT_EYE_COLOR);
-    const skin = skinValue(body.skin, null);
+    const lead = this.agentRow(LEAD_ID);
+    const fallback = randomAppearance(lead
+      ? {
+          avatar: lead.avatar,
+          faceShape: lead.face_shape,
+          faceColor: lead.face_color,
+          eyeColor: lead.eye_color,
+          skin: lead.skin,
+        }
+      : undefined);
+    const avatar = AVATARS.includes(body.avatar ?? "") ? body.avatar! : fallback.avatar;
+    let shape = body.faceShape === undefined ? fallback.faceShape : faceShape(body.faceShape, fallback.faceShape);
+    const color = body.faceColor === undefined ? fallback.faceColor : faceColor(body.faceColor, fallback.faceColor);
+    const eyes = body.eyeColor === undefined ? fallback.eyeColor : faceColor(body.eyeColor, fallback.eyeColor);
+    const skin = body.skin === undefined ? fallback.skin : skinValue(body.skin, fallback.skin);
+    if (lead
+      && avatar === lead.avatar
+      && shape === lead.face_shape
+      && color === lead.face_color
+      && eyes === lead.eye_color
+      && skin === lead.skin) {
+      const alt = FACE_SHAPES.find((value) => value !== shape) ?? shape;
+      shape = alt;
+    }
+    const reasoning = reasoningLevel(body.reasoning, "auto");
     this.#run(
-      `INSERT INTO agents (id, name, purpose, instructions, avatar, face_shape, face_color, eye_color, skin, lead, model_provider, model_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      `INSERT INTO agents (id, name, purpose, instructions, avatar, face_shape, face_color, eye_color, skin, reasoning, lead, model_provider, model_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
       id,
       name,
       (body.purpose ?? "").trim(),
@@ -385,6 +426,7 @@ export class AppDatabase {
       color,
       eyes,
       skin,
+      reasoning,
       provider ?? null,
       model,
       now,
@@ -404,6 +446,7 @@ export class AppDatabase {
       faceColor?: string;
       eyeColor?: string;
       skin?: string | null;
+      reasoning?: ReasoningLevel;
       modelProvider?: string | null;
       modelId?: string | null;
     },
@@ -422,21 +465,24 @@ export class AppDatabase {
       ? (existing.face_shape ?? "round")
       : faceShape(body.faceShape, existing.face_shape ?? "round");
     const color = body.faceColor === undefined
-      ? (existing.face_color ?? DEFAULT_FACE_COLOR)
-      : faceColor(body.faceColor, existing.face_color ?? DEFAULT_FACE_COLOR);
+      ? existing.face_color
+      : faceColor(body.faceColor, existing.face_color);
     const eyes = body.eyeColor === undefined
-      ? (existing.eye_color ?? DEFAULT_EYE_COLOR)
-      : faceColor(body.eyeColor, existing.eye_color ?? DEFAULT_EYE_COLOR);
+      ? existing.eye_color
+      : faceColor(body.eyeColor, existing.eye_color);
     const skin = body.skin === undefined
       ? (existing.skin ?? null)
       : skinValue(body.skin, existing.skin ?? null);
+    const reasoning = body.reasoning === undefined
+      ? reasoningLevel(existing.reasoning, "auto")
+      : reasoningLevel(body.reasoning, "auto");
     const modelProvider = body.modelProvider === undefined ? existing.model_provider : body.modelProvider;
     const modelId = body.modelId === undefined ? existing.model_id : body.modelId;
     if (modelProvider && modelId && !this.model(modelProvider, modelId)) throw new Error("That model is not available.");
     const purpose = body.purpose === undefined ? existing.purpose : body.purpose.trim();
     const instructions = body.instructions === undefined ? existing.instructions : body.instructions;
     this.#run(
-      `UPDATE agents SET name = ?, purpose = ?, instructions = ?, avatar = ?, face_shape = ?, face_color = ?, eye_color = ?, skin = ?, model_provider = ?, model_id = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE agents SET name = ?, purpose = ?, instructions = ?, avatar = ?, face_shape = ?, face_color = ?, eye_color = ?, skin = ?, reasoning = ?, model_provider = ?, model_id = ?, updated_at = ? WHERE id = ?`,
       name,
       purpose,
       instructions,
@@ -445,12 +491,37 @@ export class AppDatabase {
       color,
       eyes,
       skin,
+      reasoning,
       modelProvider,
       modelId,
       Date.now(),
       id,
     );
     return this.agentRow(id)!;
+  }
+
+  deleteAgent(id: string): AgentRow {
+    const agent = this.agentRow(id);
+    if (!agent) throw new Error("Agent not found.");
+    if (agent.lead === 1) throw new Error("The lead agent cannot be deleted.");
+    if (this.agentRows().length <= 1) throw new Error("At least one agent must remain.");
+    this.db.exec("BEGIN");
+    try {
+      this.#run("DELETE FROM memory WHERE agent_id = ?", id);
+      this.#run("DELETE FROM agent_sessions WHERE agent_id = ?", id);
+      this.#run(
+        "DELETE FROM tasks WHERE recipient_agent_id = ? OR caller_agent_id = ? OR origin_agent_id = ?",
+        id,
+        id,
+        id,
+      );
+      this.#run("DELETE FROM agents WHERE id = ?", id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return agent;
   }
 
   tasks(): TaskRow[] {
@@ -700,11 +771,13 @@ export class AppDatabase {
       this.#run("DELETE FROM models WHERE provider_id = ?", id);
       for (const model of models) {
         this.#run(
-          "INSERT INTO models (provider_id, model_id, name, context_window) VALUES (?, ?, ?, ?)",
+          "INSERT INTO models (provider_id, model_id, name, context_window, reasoning, efforts) VALUES (?, ?, ?, ?, ?, ?)",
           id,
           model.id,
           model.name,
           model.contextWindow,
+          model.reasoning ? 1 : 0,
+          JSON.stringify(model.efforts),
         );
       }
       this.db.exec("COMMIT");
@@ -725,12 +798,18 @@ export class AppDatabase {
   }
 
   models(): ModelInfo[] {
-    return this.providerModels().map((row) => ({
-      providerId: row.provider_id,
-      id: row.model_id,
-      name: row.name,
-      contextWindow: row.context_window,
-    }));
+    return this.providerModels().map((row) => {
+      const stored = row.efforts === null ? null : parseJson<ReasoningLevel[]>(row.efforts, []);
+      const capabilities = stored === null ? modelCapabilities(row.model_id) : null;
+      return {
+        providerId: row.provider_id,
+        id: row.model_id,
+        name: row.name,
+        contextWindow: row.context_window,
+        reasoning: capabilities ? capabilities.reasoning : row.reasoning === 1,
+        efforts: capabilities ? capabilities.efforts : (stored ?? []),
+      };
+    });
   }
 
   session(agentId: string): number | null {

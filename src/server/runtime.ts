@@ -33,8 +33,8 @@ import { openSecret, sealSecret } from "./secrets.ts";
 import { createCompanionTools, type CompanionActions } from "./tools.ts";
 import { ConfinedExecutionEnv } from "./sandbox.ts";
 import { listModels, testProvider } from "./providers.ts";
+import { modelCapabilities } from "../shared/model-capabilities.ts";
 
-const AVATARS = ["amber", "teal", "violet", "blue", "rose", "green"];
 const ctx: Context = BACKGROUND_CONTEXT;
 const encoder = new TextEncoder();
 
@@ -56,8 +56,36 @@ type SessionRuntime = {
 };
 
 type LiveMessage = {
-  content?: { type: string; text?: string; thinking?: string }[];
+  content?: {
+    type: string;
+    text?: string;
+    thinking?: string;
+    id?: string;
+    name?: string;
+    arguments?: unknown;
+  }[];
 };
+
+function toolArgumentsFromMessage(message: LiveMessage | undefined): Map<string, string> {
+  const args = new Map<string, string>();
+  for (const block of message?.content ?? []) {
+    if (block.type !== "toolCall" || !block.id) continue;
+    args.set(block.id, JSON.stringify(block.arguments ?? {}));
+  }
+  return args;
+}
+
+function toolArgumentsFromEntries(records: readonly EntryRecord[]): Map<string, string> {
+  const args = new Map<string, string>();
+  for (const record of records) {
+    if (!AssistantEntry.is(record)) continue;
+    for (const block of record.model?.[0]?.content ?? []) {
+      if (typeof block === "string" || block.type !== "toolCall") continue;
+      args.set(block.id, JSON.stringify(block.arguments));
+    }
+  }
+  return args;
+}
 
 function messageText(message: LiveMessage | undefined): { text: string; thinking: string } {
   let text = "";
@@ -189,11 +217,13 @@ export class CompanionRuntime {
     if (!baseUrl || !apiKey || !id) return;
     if (this.db.providers().length > 0) return;
     const sealed = await sealSecret(apiKey, this.config.encryptionSecret);
+    const capabilities = modelCapabilities(id);
     this.db.saveProvider("custom", baseUrl, sealed, [{
       providerId: "custom",
       id,
       name: name ?? id,
       contextWindow,
+      ...capabilities,
     }]);
     const settings = this.db.settings();
     if (!settings.models.defaultProvider || !settings.models.defaultModel) {
@@ -258,11 +288,18 @@ export class CompanionRuntime {
     if (!agent) return;
     const model = this.#resolveModel(agent);
     const cwd = this.workspaceFor(agentId);
-    const signature = `${model?.provider ?? ""}/${model?.modelId ?? ""}|${cwd}|${agent.lead ? "lead" : "specialist"}`;
+    const signature = `${model?.provider ?? ""}/${model?.modelId ?? ""}|${cwd}|${agent.lead ? "lead" : "specialist"}|${agent.reasoning}`;
     if (this.#configured.get(agentId) === signature) return;
+    const info = model ? this.db.models().find((item) => item.providerId === model.provider && item.id === model.modelId) : undefined;
+    const thinkingLevel = agent.reasoning !== "auto"
+      && info?.reasoning
+      && info.efforts.includes(agent.reasoning)
+      ? agent.reasoning
+      : null;
     const createAgent = this.#companion.tools?.find((tool) => tool.name === "create_agent");
     await conversation.configure({
       ...(model ? { model } : {}),
+      thinkingLevel,
       cwd,
       maxTurns: 24,
       modelTools: agent.lead
@@ -325,6 +362,8 @@ export class CompanionRuntime {
       }
     }
     const message = live.generation?.message as LiveMessage | undefined;
+    const argumentsById = toolArgumentsFromEntries(view.entries);
+    for (const [id, value] of toolArgumentsFromMessage(message)) argumentsById.set(id, value);
     const current = messageText(message);
     if (emit && current.text.length > state.text.length) {
       this.#broadcast({ type: "delta", agentId, text: current.text.slice(state.text.length) });
@@ -339,13 +378,14 @@ export class CompanionRuntime {
       const previous = state.tools.get(slot.callId);
       const status = slot.status;
       if (previous?.status !== status) {
+        const args = argumentsById.get(slot.callId) ?? state.tools.get(slot.callId)?.arguments ?? "";
         if (status === "running" && previous === undefined) {
           this.#broadcast({
             type: "tool-start",
             agentId,
             id: slot.callId,
             name: slot.name,
-            arguments: "",
+            arguments: args,
           });
         }
         if (status === "done") {
@@ -354,7 +394,7 @@ export class CompanionRuntime {
             agentId,
             id: slot.callId,
             name: slot.name,
-            arguments: "",
+            arguments: args,
             content: slot.output ?? "",
             isError: false,
           });
@@ -362,7 +402,7 @@ export class CompanionRuntime {
         state.tools.set(slot.callId, {
           status,
           name: slot.name,
-          arguments: "",
+          arguments: args,
           output: slot.output ?? "",
         });
       }
@@ -795,12 +835,11 @@ export class CompanionRuntime {
       if (samePrompt) return existing;
       throw new Error(`An agent named ${args.name} already exists.`);
     }
-    const avatar = args.avatar && AVATARS.includes(args.avatar) ? args.avatar : "teal";
     const created = this.db.createAgent({
       name: args.name,
       purpose: args.purpose,
       instructions: args.instructions,
-      avatar,
+      avatar: args.avatar,
       modelProvider,
       modelId,
     });
@@ -815,6 +854,32 @@ export class CompanionRuntime {
     const conversation = await this.ensureSession(id);
     await this.#prepare(id, conversation);
     this.changed(id);
+    return agent;
+  }
+
+  async deleteAgent(id: string): Promise<AgentRow> {
+    const agent = this.db.agentRow(id);
+    if (!agent) throw new Error("Agent not found.");
+    if (agent.lead === 1) throw new Error("The lead agent cannot be deleted.");
+    if (this.db.agentRows().length <= 1) throw new Error("At least one agent must remain.");
+    const pending = this.#creating.get(id);
+    if (pending) await pending;
+    for (const task of this.db.tasks()) {
+      if (task.recipient_agent_id !== id || (task.status !== "queued" && task.status !== "running")) continue;
+      if (!task.submission_id) {
+        if (task.pi_task_id) await this.#harness.abortTask(Number(task.pi_task_id) as TaskId, ctx);
+        continue;
+      }
+      await this.#abortRun(task, Number(task.submission_id) as SubmissionId);
+    }
+    this.#observers.get(id)?.detach();
+    this.#observers.delete(id);
+    this.#views.delete(id);
+    this.#conversations.delete(id);
+    this.#configured.delete(id);
+    this.db.deleteAgent(id);
+    rmSync(resolve(this.dataDir, "workspaces", id), { recursive: true, force: true });
+    this.changed();
     return agent;
   }
 
@@ -971,6 +1036,8 @@ export class CompanionRuntime {
       id: model.id,
       name: model.name,
       contextWindow: model.contextWindow,
+      reasoning: model.reasoning,
+      efforts: model.efforts,
     })));
     const settings = this.db.settings();
     if (!settings.models.defaultProvider || !settings.models.defaultModel) {

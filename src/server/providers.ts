@@ -1,7 +1,12 @@
+import type { ReasoningLevel } from "../shared/types.ts";
+import { modelCapabilities } from "../shared/model-capabilities.ts";
+
 export type ModelSummary = {
   id: string;
   name: string;
   contextWindow: number | null;
+  reasoning: boolean;
+  efforts: ReasoningLevel[];
 };
 
 export async function listModels(baseUrl: string, apiKey: string): Promise<ModelSummary[]> {
@@ -9,17 +14,16 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<Model
     headers: { authorization: `Bearer ${apiKey}` },
   });
   if (!response.ok) throw new Error(`Model catalog failed (${response.status})`);
-  const body = (await response.json()) as {
-    data?: { id?: string; name?: string; context_length?: number; context_window?: number }[];
-  };
+  const body = (await response.json()) as { data?: unknown[] };
   return (body.data ?? [])
     .filter((model): model is { id: string; name?: string; context_length?: number; context_window?: number } =>
-      typeof model.id === "string",
+      Boolean(model && typeof model === "object" && typeof (model as { id?: unknown }).id === "string"),
     )
     .map((model) => ({
       id: model.id,
       name: model.name ?? model.id,
       contextWindow: model.context_length ?? model.context_window ?? null,
+      ...modelCapabilities(model.id, model),
     }));
 }
 

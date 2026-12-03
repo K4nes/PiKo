@@ -18,6 +18,24 @@ test.describe('workspace tools', () => {
     await expect(screen.getByTestId('tool-card').filter({ hasText: 'read' })).toBeVisible({ timeout: 10_000 });
   });
 
+  test('keeps live tool calls inside Working instead of a separate Steps block', async ({ app, screen }) => {
+    await app.open('/');
+    await screen.getByLabel('Message Pi').waitFor();
+
+    await screen.getByLabel('Message Pi').fill(
+      'Use the bash tool to run exactly: sleep 8; echo recovered. Then reply with exactly: recovered',
+    );
+    await screen.getByRole('button', 'Send message').click();
+
+    const tool = screen.getByTestId('tool-card').first();
+    await tool.waitFor({ timeout: 60_000 });
+    await expect(tool).toContainText('sleep 8');
+    await expect.poll(async () => screen.getByRole('button', { name: /^\d+ steps?$/ }).count()).toBe(0);
+
+    await expect(screen.getByTestId('assistant-bubble').last()).toHaveText('recovered', { timeout: 60_000 });
+    await expect.poll(async () => screen.getByRole('button', { name: /^\d+ steps?$/ }).count()).toBe(1);
+  });
+
   test('renders workspace tool output at a phone width', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 320, height: 800 });
     await app.open('/');

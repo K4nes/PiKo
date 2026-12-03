@@ -3,7 +3,7 @@ import { Box, Circle, Layers, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { Agent, AppState, FaceShape } from "../shared/types";
-import { updateAgent } from "./api";
+import { deleteAgent, updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { MemoryList } from "./Memory";
 import { ModelCombobox } from "@/components/agents/model-combobox";
@@ -54,12 +54,14 @@ export function BotSettings({
   agent,
   state,
   onSaved,
+  onDeleted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agent: Agent;
   state: AppState;
   onSaved: () => void;
+  onDeleted?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("profile");
   const [name, setName] = useState(agent.name);
@@ -73,6 +75,7 @@ export function BotSettings({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -87,6 +90,7 @@ export function BotSettings({
     setTab("profile");
     setMessage(null);
     setError(null);
+    setConfirmDelete(false);
   }, [open, agent.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
@@ -116,6 +120,20 @@ export function BotSettings({
       setError(caught instanceof Error ? caught.message : "Save failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAgent(agent.id);
+      onDeleted?.();
+      onOpenChange(false);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The agent could not be deleted.");
+      setBusy(false);
+      setConfirmDelete(false);
     }
   }
 
@@ -250,6 +268,34 @@ export function BotSettings({
                   </SelectContent>
                 </Select>
               </label>
+
+              {agent.lead ? (
+                <p className="rounded-xl border border-border px-3 py-2.5 text-xs text-muted-foreground">
+                  The lead agent cannot be deleted.
+                </p>
+              ) : confirmDelete ? (
+                <div className="grid gap-2 rounded-xl border border-destructive/50 bg-destructive/10 p-3">
+                  <p className="text-xs text-foreground">Delete {agent.name} and its thread, memory, and tasks?</p>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>
+                      Delete permanently
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  className="justify-self-start"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete agent
+                </Button>
+              )}
             </div>
           </TabsContent>
 

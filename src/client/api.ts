@@ -1,4 +1,4 @@
-import type { AppState } from "../shared/types";
+import type { AppState, ReasoningLevel } from "../shared/types";
 
 export class Unauthorized extends Error {}
 
@@ -75,6 +75,7 @@ export function createAgent(body: {
   faceColor?: string;
   eyeColor?: string;
   skin?: string | null;
+  reasoning?: ReasoningLevel;
   modelProvider?: string | null;
   modelId?: string | null;
 }): Promise<{ agent: unknown }> {
@@ -83,6 +84,10 @@ export function createAgent(body: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export function deleteAgent(id: string): Promise<{ ok: boolean }> {
+  return jsonRequest(`/api/agents/${id}`, { method: "DELETE" });
 }
 
 export function updateAgent(
@@ -96,6 +101,7 @@ export function updateAgent(
     faceColor?: string;
     eyeColor?: string;
     skin?: string | null;
+    reasoning?: ReasoningLevel;
     modelProvider?: string | null;
     modelId?: string | null;
   },

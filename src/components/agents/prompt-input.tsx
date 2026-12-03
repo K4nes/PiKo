@@ -163,7 +163,6 @@ export function PromptInput({
   const t = useMessages("promptInput", promptInputMessages, labels);
   const reduce = useReducedMotion() ?? false;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const measurementRef = useRef<HTMLDivElement>(null);
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [internalModel, setInternalModel] = useState(
     defaultModel ?? models[0]?.value,
@@ -216,16 +215,16 @@ export function PromptInput({
 
   const resizeTextarea = useCallback(() => {
     const textarea = textareaRef.current;
-    const measurement = measurementRef.current;
-    if (!textarea || !measurement || textarea.value !== currentValue) return;
-
-    const lineHeight = 24;
-    const nextHeight = Math.min(
-      Math.max(measurement.scrollHeight, minRows * lineHeight),
-      maxRows * lineHeight,
-    );
-    const height = `${nextHeight}px`;
-    if (textarea.style.height !== height) textarea.style.height = height;
+    if (!textarea || textarea.value !== currentValue) return;
+    const style = getComputedStyle(textarea);
+    const lineHeight = Number.parseFloat(style.lineHeight) || 24;
+    const padding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+    const minimum = minRows * lineHeight + padding;
+    const maximum = maxRows * lineHeight + padding;
+    textarea.style.height = "0px";
+    const content = textarea.scrollHeight;
+    textarea.style.height = `${Math.min(Math.max(content, minimum), maximum)}px`;
+    textarea.style.overflowY = content > maximum ? "auto" : "hidden";
   }, [currentValue, maxRows, minRows]);
 
   useLayoutEffect(() => {
@@ -301,13 +300,6 @@ export function PromptInput({
         className,
       )}
     >
-      <div
-        ref={measurementRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-sm leading-6 [overflow-wrap:break-word]"
-      >
-        {`${currentValue}\u200b`}
-      </div>
 
       {/* The list rises a few px out of the input as it fades in, and drops
           back faster. Focus stays in the input, which drives it with the arrow

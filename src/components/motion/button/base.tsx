@@ -21,7 +21,7 @@ import { useSound } from "@/lib/sound";
 import { pressSound } from "@/lib/sounds/press";
 import { cn } from "@/lib/utils";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "danger";
 export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
 export interface ButtonProps extends Omit<
@@ -62,6 +62,8 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
   outline:
     "border border-border bg-transparent text-foreground hover:bg-muted/60",
+  danger:
+    "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/50",
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {

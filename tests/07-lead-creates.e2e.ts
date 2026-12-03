@@ -20,6 +20,14 @@ test.describe('lead creates agents', () => {
 
     await browser.reload();
     await screen.getByRole('button', { name: /^Research/ }).waitFor();
+
+    const state = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      agents: { name: string; lead: boolean; avatar: string; faceShape: string; faceColor: string; eyeColor: string; skin: string | null }[];
+    };
+    const lead = state.agents.find((agent) => agent.lead)!;
+    const created = state.agents.find((agent) => agent.name === 'Research')!;
+    const style = (agent: typeof lead) => [agent.avatar, agent.faceShape, agent.faceColor, agent.eyeColor, agent.skin].join('|');
+    expect(style(created)).not.toBe(style(lead));
   });
 
   test('does not create an agent from an ordinary chat', async ({ app, screen }) => {

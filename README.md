@@ -12,6 +12,8 @@ The app runs as one Node.js process with two SQLite databases. It is designed fo
 - **Persistent agents.** Every agent has one Pi conversation and a separate workspace.
 - **Agent team.** The lead can create specialists. A task can move across agents with a cycle guard and a Stop control.
 - **Memory.** Each agent can store and recall durable facts. Memory is separate for every agent.
+- **Reasoning effort.** The composer starts at Auto and offers the levels the selected model supports. The choice is stored on the active agent.
+- **Distinct agents.** New agents get a random face and colors that differ from the lead.
 - **Tools.** Agents can use `read`, `write`, `edit`, `bash`, `fetch_url`, `web_search`, `remember`, `recall`, `list_agents`, and `handoff`. Only the lead has `create_agent`.
 - **Local first.** The API and the React client are served by the same process. Data stays on your disk.
 - **Optional password login.** Use a password before exposing the server.
@@ -62,7 +64,7 @@ MODEL_NAME=DeepSeek V4.1 Flash
 2. **Create an agent.** Ask Pi directly, for example: `Create a Research agent that checks primary sources.`
 3. **Let agents hand off work.** The recipient receives a task entry. The caller receives a result card.
 4. **Stop a chain.** Use the Stop control to abort running Pi tasks and block new handoffs in that chain.
-5. **Edit an agent.** Use Profile for name and avatar, Mind for instructions, and Memory for facts.
+5. **Edit an agent.** Use Profile for name and avatar, Mind for instructions, and Memory for facts. A specialist can be deleted from Profile; the lead cannot be deleted.
 6. **Change models and appearance.** Use the Settings screens.
 
 A task can visit each agent once. There is no numeric handoff limit.
@@ -94,7 +96,7 @@ Native browser tests:
 npm run test:e2e
 ```
 
-The suite starts the app on `http://127.0.0.1:5173`, resets test data, and runs 33 tests. Model-backed tests need `MODEL_API_KEY`. The suite defaults to River's OpenAI-compatible endpoint and `deepseek-ai/DeepSeek-V4.1-Flash-1017`.
+The suite starts the app on `http://127.0.0.1:5173`, resets test data, and runs 36 tests. Model-backed tests need `MODEL_API_KEY`. The suite defaults to River's OpenAI-compatible endpoint and `deepseek-ai/DeepSeek-V4.1-Flash-1017`.
 
 Run one file or watch it:
 

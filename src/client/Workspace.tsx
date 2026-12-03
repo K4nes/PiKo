@@ -1,5 +1,8 @@
 import {
   Bot,
+  Brain,
+  Check,
+  ChevronDown,
   ChevronUp,
   LogOut,
   Menu,
@@ -11,7 +14,7 @@ import {
 import { type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Agent, AppState, Entry, Task } from "../shared/types";
+import type { Agent, AppState, Entry, ReasoningLevel, Task } from "../shared/types";
 import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearance, updateAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { BotSettings } from "./BotSettings";
@@ -73,6 +76,61 @@ function initials(name: string): string {
 
 function time(value: number): string {
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(value);
+}
+
+const REASONING_LABELS: Record<ReasoningLevel, string> = {
+  auto: "Auto",
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
+function ReasoningControl({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: ReasoningLevel;
+  options: ReasoningLevel[];
+  onChange: (value: ReasoningLevel) => void;
+  disabled?: boolean;
+}) {
+  const current = options.includes(value) ? value : options[0] ?? "auto";
+  const label = REASONING_LABELS[current] ?? "Auto";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`Reasoning effort: ${label}`}
+          className="flex h-8 items-center gap-1.5 rounded-full border border-border px-2 text-[11px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <Brain className="size-3.5" />
+          <span>{label}</span>
+          <ChevronDown className="size-3" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-44">
+        <DropdownMenuLabel>Reasoning effort</DropdownMenuLabel>
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option}
+            textValue={REASONING_LABELS[option]}
+            onSelect={() => onChange(option)}
+          >
+            <span className="flex-1">{REASONING_LABELS[option]}</span>
+            {option === current ? <Check className="size-3.5" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function UserAvatar({ name, size = 28 }: { name: string; size?: number }) {
@@ -563,9 +621,9 @@ export default function Workspace() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [chatModel, setChatModel] = useState("");
+  const [chatReasoning, setChatReasoning] = useState<ReasoningLevel>("auto");
   const [liveText, setLiveText] = useState("");
   const [liveActivity, setLiveActivity] = useState<AgentActivityItem[]>([]);
-  const [liveTaskId, setLiveTaskId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
@@ -605,7 +663,6 @@ export default function Workspace() {
         if (!working) {
           setLiveText("");
           setLiveActivity([]);
-          setLiveTaskId(null);
         }
       }
       lastAssistantRef.current = lastAssistantId;
@@ -644,11 +701,9 @@ export default function Workspace() {
       if (event.agentId && event.agentId !== activeRef.current) return;
       if (event.type === "delta") {
         setLiveText((current) => current + (event.text ?? ""));
-        if (event.taskId) setLiveTaskId(event.taskId);
         return;
       }
       if (event.type === "reasoning") {
-        if (event.taskId) setLiveTaskId(event.taskId);
         setLiveActivity((current) => {
           const existing = current.find((item) => item.id === "live-reasoning");
           const prior = existing?.type === "text" ? String(existing.content ?? "") : "";
@@ -660,7 +715,6 @@ export default function Workspace() {
         return;
       }
       if (event.type === "tool-delta" || event.type === "tool-start" || event.type === "tool-end") {
-        if (event.taskId) setLiveTaskId(event.taskId);
         const id = `live-tool-${event.id ?? event.name ?? "tool"}`;
         setLiveActivity((current) => {
           const detail = [event.arguments, event.type === "tool-end" ? event.content : ""].filter(Boolean).join("\n");
@@ -682,7 +736,6 @@ export default function Workspace() {
     events.onopen = () => {
       setLiveText("");
       setLiveActivity([]);
-      setLiveTaskId(null);
     };
     events.onerror = () => {
       // EventSource reconnects; the polling fallback keeps the thread current.
@@ -709,9 +762,19 @@ export default function Workspace() {
       ? `${state.settings.models.defaultProvider}|${state.settings.models.defaultModel}`
       : "";
 
+  const selectedModel = state?.models.find((model) => `${model.providerId}|${model.id}` === chatModel);
+  const reasoningOptions = useMemo(
+    () => ["auto", ...(selectedModel?.reasoning ? selectedModel.efforts : [])] as ReasoningLevel[],
+    [selectedModel],
+  );
+
   useEffect(() => {
     setChatModel(effectiveModel);
   }, [activeAgent?.id, effectiveModel]);
+
+  useEffect(() => {
+    setChatReasoning(activeAgent?.reasoning ?? "auto");
+  }, [activeAgent?.id, activeAgent?.reasoning]);
 
   const promptModels = useMemo(
     () => (state?.models ?? []).map((model) => ({
@@ -729,20 +792,43 @@ export default function Workspace() {
     if (scrollRef.current) scrollRef.current.scrollTop += event.deltaY;
   }
 
+  async function changeReasoning(value: ReasoningLevel) {
+    if (!activeAgent) return;
+    const previous = chatReasoning;
+    setChatReasoning(value);
+    setError(null);
+    try {
+      await updateAgent(activeAgent.id, { reasoning: value });
+      await load(activeAgent.id);
+    } catch (caught) {
+      setChatReasoning(previous);
+      setError(caught instanceof Error ? caught.message : "Reasoning effort could not be changed.");
+    }
+  }
+
   async function changeModel(value: string) {
     if (!activeAgent) return;
     const previous = chatModel;
+    const previousReasoning = chatReasoning;
+    const nextModel = state?.models.find((model) => `${model.providerId}|${model.id}` === value);
+    const nextReasoning: ReasoningLevel = chatReasoning === "auto"
+      || (Boolean(nextModel?.reasoning) && Boolean(nextModel?.efforts.includes(chatReasoning)))
+      ? chatReasoning
+      : "auto";
     setChatModel(value);
+    setChatReasoning(nextReasoning);
     setError(null);
     try {
       const [providerId, modelId] = value.split("|");
       await updateAgent(activeAgent.id, {
         modelProvider: value ? providerId || null : null,
         modelId: value ? modelId || null : null,
+        ...(nextReasoning === chatReasoning ? {} : { reasoning: nextReasoning }),
       });
       await load(activeAgent.id);
     } catch (caught) {
       setChatModel(previous);
+      setChatReasoning(previousReasoning);
       setError(caught instanceof Error ? caught.message : "The model could not be changed.");
     }
   }
@@ -752,7 +838,6 @@ export default function Workspace() {
     setActiveId(id);
     setLiveText("");
     setLiveActivity([]);
-    setLiveTaskId(null);
     void load(id);
   }
 
@@ -760,7 +845,6 @@ export default function Workspace() {
     if (!activeAgent || !text || busy) return;
     setLiveText("");
     setLiveActivity([]);
-    setLiveTaskId(null);
     setDraft("");
     setSending(true);
     setError(null);
@@ -794,9 +878,18 @@ export default function Workspace() {
     );
   }
 
+  const liveToolIds = new Set(
+    liveActivity
+      .filter((item) => item.id.startsWith("live-tool-"))
+      .map((item) => item.id.slice("live-tool-".length)),
+  );
+  const lastBlock = blocks.at(-1);
   const visibleBlocks = blocks.filter((block) => {
-    if (block.kind !== "activity" || !liveActivity.length || !liveTaskId) return true;
-    return !block.entries.some((entry) => entry.data.taskId === liveTaskId);
+    if (block.kind !== "activity" || !working || !liveActivity.length) return true;
+    if (block.entries.some((entry) => entry.kind === "tool" && liveToolIds.has(String(entry.data.toolCallId ?? "")))) {
+      return false;
+    }
+    return !(block === lastBlock && block.entries.some((entry) => entry.kind === "tool" || entry.kind === "reasoning"));
   });
 
   return (
@@ -918,6 +1011,14 @@ export default function Workspace() {
             models={promptModels}
             model={chatModel}
             onModelChange={(value) => void changeModel(value)}
+            leadingAction={(
+              <ReasoningControl
+                value={chatReasoning}
+                options={reasoningOptions}
+                onChange={(value) => void changeReasoning(value)}
+                disabled={Boolean(busy) || !selectedModel?.reasoning}
+              />
+            )}
             onSubmit={(value) => void send(value)}
             loading={Boolean(busy)}
             onStop={() => {
@@ -927,7 +1028,7 @@ export default function Workspace() {
             placeholder={`Message ${activeAgent.name}`}
             labels={{ send: "Send message", chooseModel: "Model" }}
             minRows={1}
-            maxRows={6}
+            maxRows={12}
           />
         </main>
       </div>
@@ -947,6 +1048,16 @@ export default function Workspace() {
         agent={activeAgent}
         state={state}
         onSaved={() => void load(activeAgent.id)}
+        onDeleted={() => {
+          const lead = state.agents.find((agent) => agent.lead);
+          if (!lead) return;
+          activeRef.current = lead.id;
+          setActiveId(lead.id);
+          localStorage.setItem("pi.activeAgent", lead.id);
+          setLiveText("");
+          setLiveActivity([]);
+          void load(lead.id);
+        }}
       />
     </div>
   );

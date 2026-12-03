@@ -27,6 +27,26 @@ test.describe('agent roster', () => {
     await screen.getByRole('button', { name: /Inbox/ }).waitFor();
   });
 
+  test('deletes a specialist but keeps the lead', async ({ app, screen }) => {
+    await app.open('/');
+    await screen.getByLabel('Message Pi').waitFor();
+
+    await screen.getByRole('button', { name: /New agent/ }).click();
+    await screen.getByLabel('Name').fill('Research');
+    await screen.getByRole('button', 'Create agent').click();
+    await screen.getByRole('button', { name: /^Research/ }).waitFor();
+
+    await screen.getByRole('button', 'Bot settings').click();
+    await screen.getByRole('button', { name: 'Delete agent' }).click();
+    await screen.getByRole('button', { name: 'Delete permanently' }).click();
+    await expect.poll(async () => screen.getByRole('button', { name: /^Research/ }).count()).toBe(0);
+    await expect(screen.getByRole('button', { name: /^Pi/ })).toBeVisible();
+
+    await screen.getByRole('button', 'Bot settings').click();
+    await expect(screen.getByText('The lead agent cannot be deleted.')).toBeVisible();
+    await expect.poll(async () => screen.getByRole('button', { name: 'Delete agent' }).count()).toBe(0);
+  });
+
   test('rejects a blank agent name', async ({ app, screen }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();

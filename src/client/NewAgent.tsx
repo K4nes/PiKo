@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppState } from "../shared/types";
+import { randomAppearance, type AgentAppearance } from "../shared/appearance";
 import { createAgent } from "./api";
 import { AgentFace } from "./AgentFace";
 import { Button } from "@/components/motion/button";
@@ -22,6 +23,7 @@ export function NewAgent({
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [model, setModel] = useState("");
+  const [appearance, setAppearance] = useState<AgentAppearance>(() => randomAppearance());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -34,6 +36,16 @@ export function NewAgent({
         ? `${state.settings.models.defaultProvider}|${state.settings.models.defaultModel}`
         : "",
     );
+    const lead = state.agents.find((agent) => agent.lead);
+    setAppearance(randomAppearance(lead
+      ? {
+          avatar: lead.avatar,
+          faceShape: lead.faceShape,
+          faceColor: lead.faceColor,
+          eyeColor: lead.eyeColor,
+          skin: lead.skin,
+        }
+      : undefined));
     setError(null);
     setBusy(false);
   }, [open, state.settings.models.defaultProvider, state.settings.models.defaultModel]);
@@ -50,9 +62,11 @@ export function NewAgent({
       const result = (await createAgent({
         name,
         purpose,
-        faceShape: "round",
-        faceColor: "#e7a23c",
-        eyeColor: "#0b0b0b",
+        avatar: appearance.avatar,
+        faceShape: appearance.faceShape,
+        faceColor: appearance.faceColor,
+        eyeColor: appearance.eyeColor,
+        skin: appearance.skin,
         modelProvider: providerId || null,
         modelId: modelId || null,
       })) as { agent: { id: string } };
@@ -87,10 +101,10 @@ export function NewAgent({
           <AgentFace
             agent={{
               name: name || "New agent",
-              faceShape: "round",
-              faceColor: "#e7a23c",
-              eyeColor: "#0b0b0b",
-              skin: null,
+              faceShape: appearance.faceShape,
+              faceColor: appearance.faceColor,
+              eyeColor: appearance.eyeColor,
+              skin: appearance.skin,
               state: "idle",
             }}
             size={96}

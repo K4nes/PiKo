@@ -2595,16 +2595,16 @@ button {
 
 .model-combobox-inline .model-trigger {
   min-width: 0;
-  border-color: transparent;
-  background: transparent;
-  padding-inline: 2px;
+  border-color: var(--color-border);
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  padding-inline: 10px;
 }
 
 .model-combobox-inline .model-trigger:hover {
-  border-color: transparent;
-  background: transparent;
+  border-color: var(--color-border-strong);
 }
 
 .model-combobox-inline .model-trigger:focus-within {
-  box-shadow: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
 }

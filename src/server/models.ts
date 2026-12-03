@@ -2,22 +2,25 @@ import { createModels, createProvider, type Model, type Models, type Provider } 
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { AppDatabase, ModelRow, ProviderRow } from "./db.ts";
 import { openSecret } from "./secrets.ts";
+import { modelCapabilities } from "../shared/model-capabilities.ts";
 
 function modelFromRow(row: ModelRow, baseUrl: string): Model<"openai-completions"> {
+  const capabilities = row.efforts === null ? modelCapabilities(row.model_id) : null;
+  const reasoning = capabilities ? capabilities.reasoning : row.reasoning === 1;
   return {
     id: row.model_id,
     name: row.name,
     api: "openai-completions",
     provider: row.provider_id,
     baseUrl,
-    reasoning: false,
+    reasoning,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: row.context_window ?? 131_072,
     maxTokens: 32_768,
     compat: {
       supportsDeveloperRole: false,
-      supportsReasoningEffort: false,
+      supportsReasoningEffort: reasoning,
     },
   };
 }
@@ -62,7 +65,7 @@ export function buildModels(db: AppDatabase, secret: string): Models {
     const known = new Set(rows.map((row) => row.model_id));
     for (const modelId of referenced.get(provider.id) ?? []) {
       if (known.has(modelId)) continue;
-      rows.push({ provider_id: provider.id, model_id: modelId, name: modelId, context_window: null });
+      rows.push({ provider_id: provider.id, model_id: modelId, name: modelId, context_window: null, reasoning: null, efforts: null });
     }
     if (rows.length === 0) continue;
     models.setProvider(providerFromRows(db, provider, rows, secret));

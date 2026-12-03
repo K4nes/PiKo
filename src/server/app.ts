@@ -125,6 +125,15 @@ export function createApi(runtime: CompanionRuntime, config: Config) {
     }
   });
 
+  app.delete("/api/agents/:id", async (c) => {
+    try {
+      await runtime.deleteAgent(c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Delete failed." }, 400);
+    }
+  });
+
   app.post("/api/agents", async (c) => {
     try {
       const body = await c.req.json() as Parameters<CompanionRuntime["createAgent"]>[0];

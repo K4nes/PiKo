@@ -7,6 +7,8 @@ export type AgentState = "idle" | "working" | "queued" | "waiting";
 
 export type FaceShape = "flat" | "soft" | "round" | "squared" | "3d";
 
+export type ReasoningLevel = "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export type AgentSkill = {
   name: string;
   description: string;
@@ -23,6 +25,7 @@ export type Agent = {
   faceColor: string;
   eyeColor: string;
   skin: string | null;
+  reasoning: ReasoningLevel;
   lead: boolean;
   modelProvider: string | null;
   modelId: string | null;
@@ -87,6 +90,8 @@ export type ModelInfo = {
   id: string;
   name: string;
   contextWindow: number | null;
+  reasoning: boolean;
+  efforts: ReasoningLevel[];
 };
 
 export type MemoryFact = {
