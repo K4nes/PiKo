@@ -11,3 +11,4 @@ data/
 .playwright/
 .scratch/
 docs/adr/
+GLOSSARY.md
