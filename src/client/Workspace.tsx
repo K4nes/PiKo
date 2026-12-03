@@ -971,6 +971,7 @@ export default function Workspace() {
                   <AgentActivity
                     items={liveActivity}
                     status="working"
+                    defaultOpen
                     renderWorkingStatus={({ label }) => (
                       elapsed >= 8 ? <AgentProgress label="Working" elapsedSeconds={elapsed} /> : <ThinkingShimmer>{label}</ThinkingShimmer>
                     )}
