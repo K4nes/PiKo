@@ -6,7 +6,7 @@ test.describe('auth shell', () => {
   test('renders the sign-in page', async ({ app, screen }) => {
     await app.open('/login');
 
-    await expect(screen.getByRole('heading', 'Sign in to Pi')).toBeVisible();
+    await expect(screen.getByRole('heading', 'Sign in to PiKo')).toBeVisible();
     await expect.poll(async () => {
       if (await screen.getByLabel('Password').count()) return true;
       return (await screen.getByText('Continue locally', { visible: true }).count()) > 0;

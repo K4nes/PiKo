@@ -204,24 +204,42 @@ function AgentRow({
   return (
     <Button
       variant="ghost"
-      className={`h-auto w-full justify-start gap-2.5 rounded-xl px-2 py-2 text-left ${selected ? "bg-muted text-foreground" : ""}`}
+      className={`h-auto w-full justify-start gap-2.5 rounded-2xl border px-2.5 py-2 text-left transition-all ${
+        selected
+          ? "piko-card border-border bg-card text-foreground hover:bg-card"
+          : "border-transparent bg-transparent hover:bg-card/60"
+      }`}
       aria-pressed={selected}
       aria-label={`${agent.name} ${agent.state === "idle" ? "Idle" : agent.state === "working" ? "Working" : agent.state === "queued" ? "Queued" : "Waiting"}`}
       onClick={onSelect}
     >
-      <AgentFace agent={agent} size={30} />
+      <span className="relative shrink-0">
+        <AgentFace agent={agent} size={32} />
+        <span
+          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 ${
+            selected ? "border-card" : "border-background"
+          } ${
+            agent.state === "working"
+              ? "animate-pulse bg-warning"
+              : agent.state === "queued"
+                ? "bg-primary"
+                : "bg-success"
+          }`}
+        />
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{agent.name}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-semibold text-foreground">{agent.name}</span>
           {agent.state === "working" || agent.state === "queued" ? (
-            <span className="ml-auto text-[11px] text-muted-foreground">{time(Date.now())}</span>
+            <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{time(Date.now())}</span>
+          ) : agent.lead ? (
+            <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-accent-foreground">
+              Lead
+            </span>
           ) : null}
         </span>
-        <span className="mt-0.5 flex items-center gap-1.5">
-          <span
-            className={`size-1.5 rounded-full ${agent.state === "working" ? "animate-pulse bg-success" : agent.state === "queued" ? "bg-warning" : "bg-muted-foreground/50"}`}
-          />
-          <span className="truncate text-xs text-muted-foreground">{agent.task ?? (agent.lead ? "Lead" : agent.purpose || "Idle")}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+          {agent.task ?? (agent.lead ? "Orchestrator" : agent.purpose || "Idle")}
         </span>
       </span>
     </Button>
@@ -277,18 +295,32 @@ function ChainBar({
 
   return (
     <div
-      className="chat-column mb-2 flex min-h-9 flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
+      className={`chat-column mb-2 flex min-h-9 flex-wrap items-center gap-2 rounded-2xl border px-3.5 py-1.5 text-xs ${
+        failed
+          ? "border-destructive/35 bg-destructive/10 text-destructive"
+          : active
+            ? "border-warning/35 bg-warning/10 text-foreground"
+            : "border-border bg-background/80 text-muted-foreground"
+      }`}
       data-testid="chain-bar"
       data-failed={failed ? "yes" : "no"}
     >
-      <span className={`size-1.5 rounded-full ${active ? "animate-pulse bg-primary" : "bg-muted-foreground/40"}`} />
-      <span className="truncate">{label}</span>
+      <span
+        className={`size-2 rounded-full ${
+          failed
+            ? "bg-destructive"
+            : active
+              ? "animate-pulse bg-warning"
+              : "bg-success"
+        }`}
+      />
+      <span className="truncate font-medium">{label}</span>
       <span className="flex flex-wrap gap-1">
         {recipients.map((agent) => (
           <button
             key={agent.id}
             type="button"
-            className="rounded-md px-1.5 py-0.5 text-muted-foreground underline-offset-2 hover:bg-muted hover:text-foreground"
+            className="rounded-full border border-border/80 bg-card/80 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-card"
             aria-label={`Open ${agent.name} thread`}
             onClick={() => onOpen(agent.id)}
           >
@@ -300,7 +332,7 @@ function ChainBar({
         <Button
           size="sm"
           variant="ghost"
-          className="ml-auto h-7 px-2 text-xs"
+          className="ml-auto h-7 rounded-full px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
           aria-label="Stop chain"
           onClick={() => void stopChain(chain.root.rootTaskId).then(onChanged)}
         >
@@ -399,22 +431,63 @@ function chatBlocks(entries: Entry[]): ChatBlock[] {
   return blocks;
 }
 
-function HandoffCard({ entry, task, agent }: { entry: Entry; task?: Task; agent?: Agent }) {
+function HandoffCard({
+  entry,
+  task,
+  agent,
+  targetAgent,
+  onOpen,
+}: {
+  entry: Entry;
+  task?: Task;
+  agent?: Agent;
+  targetAgent?: Agent;
+  onOpen?: (id: string) => void;
+}) {
   const toName = String(entry.data.toName ?? "agent");
   const instruction = String(entry.data.instruction ?? "");
   const status = task?.status ?? String(entry.data.status ?? "queued");
   const label =
     status === "running" ? "Working" : status === "queued" ? "Queued" : status === "done" ? "Done" : status === "failed" ? "Failed" : status === "stopped" ? "Stopped" : "Queued";
+  const badgeClass =
+    status === "running"
+      ? "bg-warning/15 text-warning"
+      : status === "done"
+        ? "bg-success/15 text-success"
+        : status === "failed"
+          ? "bg-destructive/15 text-destructive"
+          : "bg-muted text-muted-foreground";
   return (
-    <div className="w-full max-w-[560px] rounded-2xl border border-border bg-card p-3.5" data-testid="handoff-card" data-status={status}>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+    <div
+      className="piko-card w-full max-w-[560px] overflow-hidden rounded-2xl border border-border bg-background/70"
+      data-testid="handoff-card"
+      data-status={status}
+    >
+      <div className="flex items-center gap-2 border-b border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
         {agent ? <AgentFace agent={agent} size={20} /> : null}
-        <span className="font-medium text-foreground">{agent?.name ?? "Agent"}</span>
-        <span>→</span>
-        <span className="font-medium text-foreground">{toName}</span>
-        <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wider">{label}</span>
+        <span className="font-semibold text-foreground">{agent?.name ?? "Agent"}</span>
+        <span aria-hidden="true">→</span>
+        {targetAgent ? <AgentFace agent={targetAgent} size={20} /> : null}
+        <span className="truncate font-semibold text-foreground">{toName}</span>
+        <span className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${badgeClass}`}>
+          {status === "running" ? <span className="size-1.5 animate-pulse rounded-full bg-warning" /> : null}
+          {label}
+        </span>
       </div>
-      <p className="mt-2 text-sm leading-6 text-foreground">{instruction}</p>
+      <div className="px-3.5 py-3">
+        <p className="text-sm leading-6 text-foreground">{instruction}</p>
+        {targetAgent && onOpen ? (
+          <div className="mt-2.5 flex justify-end">
+            <button
+              type="button"
+              className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+              onClick={() => onOpen(targetAgent.id)}
+            >
+              Open thread →
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -424,9 +497,19 @@ function ResultCard({ entry }: { entry: Entry }) {
   const text = String(entry.data.text ?? "");
   const isError = entry.data.error === true;
   return (
-    <div className={`w-full max-w-[560px] rounded-2xl border p-3.5 ${isError ? "border-destructive/50 bg-destructive/10" : "border-border bg-card"}`} data-testid="result-card" data-error={isError ? "yes" : "no"}>
-      <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Result from {from}</p>
-      <p className="mt-1.5 text-sm leading-6 text-foreground">{text}</p>
+    <div
+      className={`piko-card w-full max-w-[560px] overflow-hidden rounded-2xl border ${
+        isError ? "border-destructive/40 bg-destructive/10" : "border-border bg-background/70"
+      }`}
+      data-testid="result-card"
+      data-error={isError ? "yes" : "no"}
+    >
+      <div className={`border-b px-3.5 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] ${
+        isError ? "border-destructive/25 text-destructive" : "border-border bg-card text-muted-foreground"
+      }`}>
+        Result from {from}
+      </div>
+      <p className="px-3.5 py-3 text-sm leading-6 text-foreground">{text}</p>
     </div>
   );
 }
@@ -458,10 +541,12 @@ function PersistedEntry({
   entry,
   state,
   activeAgent,
+  onOpenAgent,
 }: {
   entry: Entry;
   state: AppState;
   activeAgent: Agent;
+  onOpenAgent: (id: string) => void;
 }) {
   if (entry.kind === "user") {
     const from = typeof entry.data.from === "string" ? entry.data.from : "";
@@ -494,11 +579,20 @@ function PersistedEntry({
   }
   if (entry.kind === "handoff") {
     const task = state.tasks.find((item) => item.id === entry.data.taskId);
+    const targetAgent = state.agents.find(
+      (item) => item.id === task?.recipientAgentId || item.name === entry.data.toName,
+    );
     return (
       <Message from="assistant">
         <AvatarForMessage agent={activeAgent} />
         <MessageContent>
-          <HandoffCard entry={entry} task={task} agent={activeAgent} />
+          <HandoffCard
+            entry={entry}
+            task={task}
+            agent={activeAgent}
+            targetAgent={targetAgent}
+            onOpen={onOpenAgent}
+          />
         </MessageContent>
       </Message>
     );
@@ -619,6 +713,7 @@ function AgentsSheet({
 export default function Workspace() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [agentQuery, setAgentQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [chatModel, setChatModel] = useState("");
   const [chatReasoning, setChatReasoning] = useState<ReasoningLevel>("auto");
@@ -892,24 +987,39 @@ export default function Workspace() {
     return !(block === lastBlock && block.entries.some((entry) => entry.kind === "tool" || entry.kind === "reasoning"));
   });
 
+  const normalizedQuery = agentQuery.trim().toLowerCase();
+  const filteredAgents = normalizedQuery
+    ? state.agents.filter(
+        (agent) =>
+          agent.name.toLowerCase().includes(normalizedQuery) ||
+          agent.purpose.toLowerCase().includes(normalizedQuery),
+      )
+    : state.agents;
+  const leadAgents = filteredAgents.filter((agent) => agent.lead);
+  const specialistAgents = filteredAgents.filter((agent) => !agent.lead);
+  const runningSpecialists = state.agents.filter(
+    (agent) => !agent.lead && (agent.state === "working" || agent.state === "queued"),
+  ).length;
+  const brandName = state.settings.general.name === "Pi" ? "PiKo" : state.settings.general.name;
+
   return (
     <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-background text-foreground" data-testid="app-shell">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
+      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border bg-card/80 px-3 backdrop-blur-sm md:hidden">
         <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
+          <Button variant="ghost" size="icon" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
             <Menu className="size-4" />
           </Button>
-          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">π</span>
-          <span className="truncate text-sm font-semibold">{state.settings.general.name}</span>
+          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">π</span>
+          <span className="truncate text-sm font-semibold">{brandName}</span>
         </div>
-        <div className="ml-1 flex min-w-0 items-center gap-2">
+        <div className="ml-1 flex min-w-0 items-center gap-1.5">
           {!activeAgent.lead ? (
             <>
               <span className="size-1.5 rounded-full bg-success" />
               <span className="truncate text-xs font-medium text-muted-foreground">{activeAgent.name}</span>
             </>
           ) : null}
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+          <span className="rounded-full bg-accent px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent-foreground">
             {activeAgent.lead ? "Lead" : "Agent"}
           </span>
         </div>
@@ -917,120 +1027,210 @@ export default function Workspace() {
           <Button variant="ghost" size="icon" aria-label="Bot settings" onClick={() => setBotSettingsOpen(true)}>
             <Bot className="size-4" />
           </Button>
-          <div className="md:hidden">
-            <AccountMenu user={state.user} compact onSettings={() => window.location.assign("/settings")} />
-          </div>
+          <AccountMenu user={state.user} compact onSettings={() => window.location.assign("/settings")} />
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-card/40 md:flex">
-          <div className="p-2.5">
-            <Input aria-label="Search agents" placeholder="Search agents" leftIcon={<Search className="size-3.5" />} />
+        <aside className="hidden w-64 shrink-0 flex-col bg-background p-3 md:flex">
+          <div className="mb-3 flex items-center justify-between px-1">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-xs">
+                π
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold leading-none tracking-tight text-foreground">{brandName}</div>
+                <div className="mt-1 text-[10px] font-medium text-muted-foreground">
+                  {state.agents.length} {state.agents.length === 1 ? "agent" : "agents"} ready
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="flex-1 overflow-y-auto px-2">
-            {state.agents.map((agent) => (
-              <AgentRow key={agent.id} agent={agent} selected={agent.id === activeAgent.id} onSelect={() => selectAgent(agent.id)} />
-            ))}
+
+          <div className="mb-3">
+            <Input
+              aria-label="Search agents"
+              placeholder="Search agents"
+              value={agentQuery}
+              onChange={setAgentQuery}
+              leftIcon={<Search className="size-3.5" />}
+            />
           </div>
-          <div className="border-t border-border p-2">
-            <Button variant="ghost" className="mb-1 h-auto w-full justify-start gap-2 px-2 py-2 text-xs" onClick={() => setNewOpen(true)}>
-              <span className="grid size-6 place-items-center rounded-full border border-border"><Plus className="size-3" /></span>
+
+          <div className="flex-1 space-y-4 overflow-y-auto pr-0.5">
+            {leadAgents.length ? (
+              <div className="space-y-1">
+                <div className="px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  Lead
+                </div>
+                {leadAgents.map((agent) => (
+                  <AgentRow key={agent.id} agent={agent} selected={agent.id === activeAgent.id} onSelect={() => selectAgent(agent.id)} />
+                ))}
+              </div>
+            ) : null}
+
+            {specialistAgents.length ? (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between px-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    Specialists
+                  </span>
+                  {runningSpecialists > 0 ? (
+                    <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                      {runningSpecialists} running
+                    </span>
+                  ) : null}
+                </div>
+                {specialistAgents.map((agent) => (
+                  <AgentRow key={agent.id} agent={agent} selected={agent.id === activeAgent.id} onSelect={() => selectAgent(agent.id)} />
+                ))}
+              </div>
+            ) : null}
+
+            {!filteredAgents.length ? (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">No matching agents.</p>
+            ) : null}
+          </div>
+
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
+            <Button
+              variant="outline"
+              className="piko-card h-9 w-full justify-center gap-1.5 rounded-2xl border-border bg-card text-xs font-semibold hover:bg-card/80"
+              onClick={() => setNewOpen(true)}
+            >
+              <Plus className="size-3.5" />
               New agent
             </Button>
             <AccountMenu user={state.user} onSettings={() => window.location.assign("/settings")} />
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background" onWheel={handleChatWheel}>
-          <MessageScroller
-            className="min-h-0 w-full flex-1 bg-background"
-            viewportRef={scrollRef}
-            label={`${activeAgent.name} thread`}
-            busy={working}
-            navigation={wide ? "rail" : undefined}
-            followOutput
-            viewportClassName="px-3 py-4 sm:px-6"
-            contentClassName="flex min-h-full flex-col gap-3"
-          >
-            <MessageGroup
-              spacing="default"
-              className={`mx-auto w-full max-w-3xl px-1 py-2 sm:px-2${!state.entries.length && !working ? " min-h-[calc(100dvh-9rem)]" : ""}`}
-            >
-              {visibleBlocks.map((block) =>
-                block.kind === "activity" ? (
-                  <ActivityBlock key={block.key} entries={block.entries} />
-                ) : (
-                  block.entries.map((entry) => (
-                    <PersistedEntry key={entry.id} entry={entry} state={state} activeAgent={activeAgent} />
-                  ))
-                ),
-              )}
-              {working && liveActivity.length ? (
-                <div className="mt-1 w-full max-w-[560px]">
-                  <AgentActivity
-                    items={liveActivity}
-                    status="working"
-                    defaultOpen
-                    renderWorkingStatus={({ label }) => (
-                      elapsed >= 8 ? <AgentProgress label="Working" elapsedSeconds={elapsed} /> : <ThinkingShimmer>{label}</ThinkingShimmer>
-                    )}
-                    maxHeight={220}
-                    summary={`${liveActivity.length} ${liveActivity.length === 1 ? "step" : "steps"}`}
-                  />
-                </div>
-              ) : null}
-              {working && !liveActivity.length && !liveText ? <LoadingRow elapsed={elapsed} /> : null}
-              {working && liveText ? (
-                <Message from="assistant">
-                  <AvatarForMessage agent={activeAgent} />
-                  <MessageContent className="w-full">
-                    <StreamingResponse status="streaming" copyText={liveText} showActions={false} className="max-w-[560px]">
-                      <div className="reading-prose" data-testid="assistant-bubble"><Markdown>{liveText}</Markdown></div>
-                    </StreamingResponse>
-                  </MessageContent>
-                </Message>
-              ) : null}
-              {!state.entries.length && !working ? (
-                <div className="grid min-h-60 flex-1 place-items-center text-center">
-                  <div className="flex flex-col items-center">
-                    <AgentFace agent={activeAgent} size={64} />
-                    <h1 className="mt-4 text-base font-medium">Start with {activeAgent.name}</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">Ask a question, set a task, or ask for a specialist agent.</p>
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:p-2.5 md:pl-0" onWheel={handleChatWheel}>
+          <div className="piko-canvas flex min-h-0 flex-1 flex-col overflow-hidden bg-card md:rounded-[20px] md:border md:border-border">
+            <header className="hidden h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 md:flex">
+              <div className="flex min-w-0 items-center gap-3">
+                <AgentFace agent={activeAgent} size={32} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-foreground">{activeAgent.name}</span>
+                    <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-foreground">
+                      {activeAgent.lead ? "Lead" : "Specialist"}
+                    </span>
                   </div>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {activeAgent.purpose || (activeAgent.lead ? "Orchestrates tasks and delegates to specialists" : "Ready to assist")}
+                  </p>
                 </div>
-              ) : null}
-            </MessageGroup>
-          </MessageScroller>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 rounded-xl border-border bg-background/60 px-3 text-xs font-medium"
+                aria-label="Bot settings"
+                onClick={() => setBotSettingsOpen(true)}
+              >
+                <Bot className="size-3.5" />
+                <span>Bot settings</span>
+              </Button>
+            </header>
 
-          {error ? <p className="chat-column mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
-          <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
-          <PromptInput
-            className="prompt-input chat-column chat-composer"
-            value={draft}
-            onValueChange={setDraft}
-            models={promptModels}
-            model={chatModel}
-            onModelChange={(value) => void changeModel(value)}
-            leadingAction={(
-              <ReasoningControl
-                value={chatReasoning}
-                options={reasoningOptions}
-                onChange={(value) => void changeReasoning(value)}
-                disabled={Boolean(busy) || !selectedModel?.reasoning}
-              />
-            )}
-            onSubmit={(value) => void send(value)}
-            loading={Boolean(busy)}
-            onStop={() => {
-              if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
-            }}
-            aria-label={`Message ${activeAgent.name}`}
-            placeholder={`Message ${activeAgent.name}`}
-            labels={{ send: "Send message", chooseModel: "Model" }}
-            minRows={1}
-            maxRows={12}
-          />
+            <MessageScroller
+              className="min-h-0 w-full flex-1 bg-card"
+              viewportRef={scrollRef}
+              label={`${activeAgent.name} thread`}
+              busy={working}
+              navigation={wide ? "rail" : undefined}
+              followOutput
+              viewportClassName="px-3 py-4 sm:px-6"
+              contentClassName="flex min-h-full flex-col gap-3"
+            >
+              <MessageGroup
+                spacing="default"
+                className={`mx-auto w-full max-w-3xl px-1 py-2 sm:px-2${!state.entries.length && !working ? " min-h-[calc(100dvh-12rem)]" : ""}`}
+              >
+                {visibleBlocks.map((block) =>
+                  block.kind === "activity" ? (
+                    <ActivityBlock key={block.key} entries={block.entries} />
+                  ) : (
+                    block.entries.map((entry) => (
+                      <PersistedEntry
+                        key={entry.id}
+                        entry={entry}
+                        state={state}
+                        activeAgent={activeAgent}
+                        onOpenAgent={selectAgent}
+                      />
+                    ))
+                  ),
+                )}
+                {working && liveActivity.length ? (
+                  <div className="mt-1 w-full max-w-[560px]">
+                    <AgentActivity
+                      items={liveActivity}
+                      status="working"
+                      defaultOpen
+                      renderWorkingStatus={({ label }) => (
+                        elapsed >= 8 ? <AgentProgress label="Working" elapsedSeconds={elapsed} /> : <ThinkingShimmer>{label}</ThinkingShimmer>
+                      )}
+                      maxHeight={220}
+                      summary={`${liveActivity.length} ${liveActivity.length === 1 ? "step" : "steps"}`}
+                    />
+                  </div>
+                ) : null}
+                {working && !liveActivity.length && !liveText ? <LoadingRow elapsed={elapsed} /> : null}
+                {working && liveText ? (
+                  <Message from="assistant">
+                    <AvatarForMessage agent={activeAgent} />
+                    <MessageContent className="w-full">
+                      <StreamingResponse status="streaming" copyText={liveText} showActions={false} className="max-w-[560px]">
+                        <div className="reading-prose" data-testid="assistant-bubble"><Markdown>{liveText}</Markdown></div>
+                      </StreamingResponse>
+                    </MessageContent>
+                  </Message>
+                ) : null}
+                {!state.entries.length && !working ? (
+                  <div className="grid min-h-60 flex-1 place-items-center text-center">
+                    <div className="flex max-w-sm flex-col items-center">
+                      <div className="piko-stage grid size-24 place-items-center rounded-3xl">
+                        <AgentFace agent={activeAgent} size={64} />
+                      </div>
+                      <h1 className="mt-4 text-base font-semibold tracking-tight">Start with {activeAgent.name}</h1>
+                      <p className="mt-1 text-sm text-muted-foreground">Ask a question, set a task, or ask for a specialist agent.</p>
+                    </div>
+                  </div>
+                ) : null}
+              </MessageGroup>
+            </MessageScroller>
+
+            {error ? <p className="chat-column mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
+            <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
+            <PromptInput
+              className="prompt-input chat-column chat-composer"
+              value={draft}
+              onValueChange={setDraft}
+              models={promptModels}
+              model={chatModel}
+              onModelChange={(value) => void changeModel(value)}
+              leadingAction={(
+                <ReasoningControl
+                  value={chatReasoning}
+                  options={reasoningOptions}
+                  onChange={(value) => void changeReasoning(value)}
+                  disabled={Boolean(busy) || !selectedModel?.reasoning}
+                />
+              )}
+              onSubmit={(value) => void send(value)}
+              loading={Boolean(busy)}
+              onStop={() => {
+                if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
+              }}
+              aria-label={`Message ${activeAgent.name}`}
+              placeholder={`Message ${activeAgent.name}`}
+              labels={{ send: "Send message", chooseModel: "Model" }}
+              minRows={1}
+              maxRows={12}
+            />
+          </div>
         </main>
       </div>
 

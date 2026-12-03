@@ -178,8 +178,9 @@ export function BotSettings({
           </TabsList>
 
           <TabsContent value="profile" className="bot-settings-scroll min-h-0 flex-1 pb-5">
-            <div className="flex flex-col items-center pb-5 pt-1">
+            <div className="piko-stage mb-5 mt-1 flex flex-col items-center justify-center rounded-2xl py-6">
               <AgentFace agent={previewAgent} size={104} />
+              <span className="mt-2.5 text-[11px] font-medium text-muted-foreground">Live avatar preview</span>
             </div>
 
             <div className="grid gap-4">
@@ -300,14 +301,20 @@ export function BotSettings({
           </TabsContent>
 
           <TabsContent value="persona" className="bot-settings-scroll min-h-0 flex-1 pb-5">
-            <div className="flex min-h-[420px] flex-col">
-              <Textarea
-                aria-label="Persona"
-                className="persona-editor"
-                placeholder="How this bot thinks, decides and writes."
-                value={instructions}
-                onValueChange={setInstructions}
-              />
+            <div className="mt-1 flex min-h-[420px] flex-col gap-2.5">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-xs font-semibold text-foreground">System instructions</span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{instructions.length} chars</span>
+              </div>
+              <div className="flex flex-1 flex-col rounded-2xl border border-border bg-background/70 p-3.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+                <Textarea
+                  aria-label="Persona"
+                  className="persona-editor flex-1"
+                  placeholder="How this bot thinks, decides and writes."
+                  value={instructions}
+                  onValueChange={setInstructions}
+                />
+              </div>
             </div>
           </TabsContent>
 

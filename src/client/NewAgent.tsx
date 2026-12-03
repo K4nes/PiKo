@@ -97,7 +97,7 @@ export function NewAgent({
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
-        <div className="flex justify-center pb-2">
+        <div className="piko-stage flex flex-col items-center justify-center rounded-2xl py-6">
           <AgentFace
             agent={{
               name: name || "New agent",
@@ -109,6 +109,7 @@ export function NewAgent({
             }}
             size={96}
           />
+          <span className="mt-2.5 text-[11px] font-medium text-muted-foreground">Customize face &amp; colors anytime</span>
         </div>
         <Input label="Name" aria-label="Name" value={name} onChange={setName} placeholder="Research" autoFocus />
         <Input label="Label" aria-label="Purpose" value={purpose} onChange={setPurpose} placeholder="Finds and checks sources" />

@@ -1,3 +1,4 @@
+import { ArrowLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
@@ -358,6 +359,7 @@ export default function Settings() {
   const [key, setKey] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [settingsQuery, setSettingsQuery] = useState("");
   const [view, setView] = useState<"general" | "models" | "appearance" | "memory">(
     window.location.pathname.endsWith("/memory")
       ? "memory"
@@ -477,18 +479,31 @@ export default function Settings() {
     { id: "memory", label: "Memory" },
   ];
 
+  const normalizedSettingsQuery = settingsQuery.trim().toLowerCase();
+  const filteredNavItems = normalizedSettingsQuery
+    ? navItems.filter((item) => item.label.toLowerCase().includes(normalizedSettingsQuery))
+    : navItems;
+  const brandName = state.settings.general.name === "Pi" ? "PiKo" : state.settings.general.name;
+
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground" data-testid="settings-shell">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
-        <Button variant="ghost" size="sm" className="px-2" onClick={() => window.location.assign("/")}>
-          ← Chats
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-3 backdrop-blur-sm md:hidden">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 rounded-xl border-border bg-card px-2.5 text-xs font-medium text-foreground"
+          onClick={() => window.location.assign("/")}
+        >
+          <ArrowLeft className="size-3.5" />
+          <span>Chats</span>
         </Button>
         <div className="flex items-center gap-2">
-          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">π</span>
+          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">π</span>
           <span className="text-sm font-semibold">Settings</span>
         </div>
+        <span className="w-16" aria-hidden="true" />
       </header>
-      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2 py-1.5 md:hidden" aria-label="Settings sections">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card/50 px-2 py-1.5 md:hidden" aria-label="Settings sections">
         {navItems.map((item) => (
           <button
             key={item.id}
@@ -505,16 +520,46 @@ export default function Settings() {
         ))}
       </nav>
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-card/40 md:flex" aria-label="Settings">
-          <div className="p-2.5">
-            <Input aria-label="Search settings" placeholder="Search settings" leftIcon={<span aria-hidden="true">⌕</span>} />
+        <aside className="hidden w-64 shrink-0 flex-col bg-background p-3 md:flex" aria-label="Settings">
+          <div className="mb-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-xs">
+                  π
+                </span>
+                <div>
+                  <div className="text-sm font-bold leading-none tracking-tight text-foreground">{brandName}</div>
+                  <div className="mt-1 text-[10px] font-medium text-muted-foreground">Settings</div>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="piko-card h-8 gap-1.5 rounded-xl border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-card/80"
+                onClick={() => window.location.assign("/")}
+              >
+                <ArrowLeft className="size-3.5" />
+                <span>Chats</span>
+              </Button>
+            </div>
+            <Input
+              aria-label="Search settings"
+              placeholder="Search settings"
+              value={settingsQuery}
+              onChange={setSettingsQuery}
+              leftIcon={<Search className="size-3.5" />}
+            />
           </div>
-          <nav className="flex-1 space-y-0.5 overflow-y-auto px-2">
-            {navItems.map((item) => (
+          <nav className="flex-1 space-y-1 overflow-y-auto">
+            {filteredNavItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className={`flex h-9 w-full items-center rounded-xl px-3 text-left text-xs font-medium transition-colors ${view === item.id ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"}`}
+                className={`flex h-9 w-full items-center rounded-2xl border px-3 text-left text-xs font-medium transition-all ${
+                  view === item.id
+                    ? "piko-card border-border bg-card font-semibold text-foreground"
+                    : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
+                }`}
                 aria-current={view === item.id ? "page" : undefined}
                 onClick={() => {
                   setView(item.id);
@@ -525,7 +570,7 @@ export default function Settings() {
               </button>
             ))}
           </nav>
-          <div className="flex items-center gap-2 border-t border-border p-2">
+          <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
             <span className="grid size-7 place-items-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground">
               {state.user.name.slice(0, 2).toUpperCase()}
             </span>
@@ -536,7 +581,8 @@ export default function Settings() {
             <Button variant="ghost" size="sm" aria-label="Sign out" onClick={() => void signOut()}>Sign out</Button>
           </div>
         </aside>
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 flex-1 overflow-hidden md:p-2.5 md:pl-0">
+          <div className="piko-canvas h-full overflow-y-auto bg-card md:rounded-[20px] md:border md:border-border">
           <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
             <header className="mb-5">
               <h1 className="text-2xl font-semibold tracking-tight">
@@ -701,6 +747,7 @@ export default function Settings() {
             </div>
           </div>
           )}
+          </div>
           </div>
         </main>
       </div>

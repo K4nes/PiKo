@@ -76,25 +76,25 @@ export default function Login() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <span className="flex items-center gap-2 text-sm font-semibold">
-          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs text-primary-foreground">π</span>
-          Pi
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-card/60 px-4 backdrop-blur-sm">
+        <span className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <span className="grid size-7 place-items-center rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-xs">π</span>
+          PiKo
         </span>
-        <span className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] text-muted-foreground">
+        <span className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
           <LockMark size={12} />
           Private
         </span>
       </header>
       <main className="grid flex-1 place-items-center px-4 py-10">
-        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <div className="mx-auto grid size-16 place-items-center">
+        <div className="piko-canvas w-full max-w-sm rounded-[24px] border border-border bg-card p-6">
+          <div className="piko-stage mx-auto flex flex-col items-center justify-center rounded-2xl py-6">
             <AgentFace
               agent={{ name: "Pi", faceShape: "round", faceColor: "#e7a23c", eyeColor: "#0b0b0b", skin: null, state: "idle" }}
-              size={64}
+              size={72}
             />
           </div>
-          <h1 className="mt-5 text-center text-lg font-semibold tracking-tight">Sign in to Pi</h1>
+          <h1 className="mt-5 text-center text-lg font-semibold tracking-tight">Sign in to PiKo</h1>
           {denied ? (
             <p className="mt-2 text-center text-xs leading-5 text-destructive" role="status">
               Your previous sign-in was denied. Try again.

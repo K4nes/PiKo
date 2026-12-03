@@ -13,7 +13,7 @@ test.describe('appearance settings', () => {
     const lightGround = await browser.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--color-ground').trim(),
     );
-    expect(lightGround.toLowerCase()).toContain('f7f5f0');
+    expect(lightGround.toLowerCase()).toContain('f3f6fa');
 
     await screen.getByRole('button', { name: 'Theme Tokyo' }).click();
     await screen.getByRole('status').filter({ hasText: 'Appearance saved' }).waitFor();
