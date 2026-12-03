@@ -4,23 +4,26 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "dev:e2e": "rm -rf .e2e/state && DATA_DIR=.e2e/state PORT=5173 node src/server/dev.ts",
     "build": "tsc -b && vite build",
-    "check": "tsc -b && vite build && wrangler deploy --dry-run",
-    "deploy": "npm run build && wrangler deploy",
-    "preview": "vite preview",
+    "check": "tsc -b && vite build",
+    "start": "node src/server/index.ts",
     "test:e2e": "e2e run",
-    "cf-typegen": "wrangler types",
-    "dev:e2e": "rm -rf .wrangler/state && vite"
+    "test:docker": "bash scripts/test-docker.sh"
   },
   "dependencies": {
+    "@earendil-works/chord": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/pi-schema": "1.8.0",
     "@floating-ui/dom": "^1.8.0",
+    "@hono/node-server": "^2.1.11",
     "@ui-sdk/core": "^0.1.0-beta.23",
     "@ui-sdk/react": "^0.1.0-beta.23",
     "boopface": "^0.9.2",
     "clsx": "^2.1.1",
     "hono": "^4.11.1",
-    "jose": "^6.2.19",
     "lucide-react": "^1.86.0",
     "motion": "^14.14.0",
     "react": "^19.2.1",
@@ -30,20 +33,18 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@ai-sdk/openai-compatible": "^3.0.98",
-    "@cloudflare/vite-plugin": "^1.52.1",
-    "@e2e-dev/core": "^0.26.0",
     "@e2e-dev/web": "^0.17.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
-    "ai": "^7.0.187",
     "e2e": "^0.26.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite": "^7.0.0",
-    "wrangler": "^4.136.1"
+    "vite": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=22.19"
   }
 }

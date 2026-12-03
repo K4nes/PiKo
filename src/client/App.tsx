@@ -1,9 +1,14 @@
-import Login from "./Login";
-import Settings from "./Settings";
-import Workspace from "./Workspace";
+import { lazy, Suspense } from "react";
+
+const Login = lazy(() => import("./Login"));
+const Settings = lazy(() => import("./Settings"));
+const Workspace = lazy(() => import("./Workspace"));
 
 export default function App() {
-  if (window.location.pathname === "/login") return <Login />;
-  if (window.location.pathname.startsWith("/settings")) return <Settings />;
-  return <Workspace />;
+  const page = window.location.pathname === "/login"
+    ? <Login />
+    : window.location.pathname.startsWith("/settings")
+      ? <Settings />
+      : <Workspace />;
+  return <Suspense fallback={null}>{page}</Suspense>;
 }

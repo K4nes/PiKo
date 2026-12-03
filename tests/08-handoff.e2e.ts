@@ -66,16 +66,18 @@ test.describe('handoff failure', () => {
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({ error: { message: 'Model failed.' } }));
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', () => resolve()));
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
+    const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
+    const modelHost = new URL(appUrl).hostname === 'app' ? 'test' : '127.0.0.1';
     const baseUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 
     try {
       await fetch(`${baseUrl}/api/providers/custom`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ baseUrl: `http://127.0.0.1:${port}/v1`, key: 'test' }),
+        body: JSON.stringify({ baseUrl: `http://${modelHost}:${port}/v1`, key: 'test' }),
       });
       await fetch(`${baseUrl}/api/agents`, {
         method: 'POST',
@@ -90,12 +92,15 @@ test.describe('handoff failure', () => {
       await fetch(`${baseUrl}/api/providers/custom`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ baseUrl: 'http://127.0.0.1:3425/v1', key: 'local' }),
+        body: JSON.stringify({
+          baseUrl: process.env.MODEL_BASE_URL ?? 'https://api.river.ai/v1',
+          key: process.env.MODEL_API_KEY ?? 'local',
+        }),
       });
       await fetch(`${baseUrl}/api/models/default`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ providerId: 'custom', modelId: 'river/deepseek-ai/DeepSeek-V4.1-Flash-1017' }),
+        body: JSON.stringify({ providerId: 'custom', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' }),
       });
 
       await app.open('/');

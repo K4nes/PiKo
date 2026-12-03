@@ -3,11 +3,12 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 test.describe('lead conversation', () => {
-  test('sends a message, gets a streamed reply, and reloads it', async ({ app, agent, screen, browser }) => {
+  test('sends a message, gets a streamed reply, and reloads it', async ({ app, screen, browser }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
 
-    await agent.act('Send the message exactly: Reply with exactly: pong');
+    await screen.getByLabel('Message Pi').fill('Reply with exactly: pong');
+    await screen.getByRole('button', 'Send message').click();
 
     await expect(screen.getByTestId('assistant-bubble')).toHaveText('pong');
     await browser.reload();

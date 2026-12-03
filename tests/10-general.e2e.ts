@@ -14,8 +14,8 @@ test.describe('general settings', () => {
     await screen.getByRole('status').filter({ hasText: 'General settings saved' }).waitFor();
 
     expect(await browser.evaluate(() => document.title)).toBe('Orbit');
-    await expect(screen.getByText('Cloudflare Workers')).toBeVisible();
-    await expect(screen.getByText('Durable Object SQLite')).toBeVisible();
+    await expect(screen.getByText('Node.js')).toBeVisible();
+    await expect(screen.getByText(/SQLite/)).toBeVisible();
     expect(await browser.evaluate(() => document.documentElement.dataset.reduceMotion)).toBe('true');
 
     await app.open('/');

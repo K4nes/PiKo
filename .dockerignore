@@ -1,0 +1,11 @@
+node_modules
+dist
+.wrangler
+.git
+.gitignore
+.e2e
+data
+*.log
+.env
+.env.*
+!.env.example

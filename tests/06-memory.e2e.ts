@@ -10,16 +10,19 @@ async function createAgent(screen: any, name: string) {
 }
 
 test.describe('agent memory', () => {
-  test('stores, recalls, edits, deletes, and isolates a fact', async ({ app, agent, screen, browser }) => {
+  test('stores, recalls, edits, deletes, and isolates a fact', async ({ app, screen, browser }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
     await createAgent(screen, 'Research');
     await screen.getByRole('button', { name: /Research/ }).click();
     await screen.getByLabel('Message Research').waitFor();
 
-    await agent.act('Send the message: Remember this fact: the launch code is ORANGE-7. Reply with exactly: stored');
-    await agent.act('Send the message: Use recall to find the launch code. Reply with the code only.');
-    await expect(screen.getByTestId('assistant-bubble').last()).toContainText('ORANGE-7');
+    await screen.getByRole('textbox', 'Message Research').fill('Remember this fact: the launch code is ORANGE-7. Reply with exactly: stored');
+    await screen.getByRole('button', 'Send message').click();
+    await expect(screen.getByTestId('assistant-bubble').last()).toHaveText('stored', { timeout: 60_000 });
+    await screen.getByRole('textbox', 'Message Research').fill('Use recall to find the launch code. Reply with the code only.');
+    await screen.getByRole('button', 'Send message').click();
+    await expect(screen.getByTestId('assistant-bubble').last()).toContainText('ORANGE-7', { timeout: 60_000 });
 
     await screen.getByRole('button', 'Bot settings').click();
     await screen.getByRole('tab', 'Memory').click();

@@ -139,7 +139,7 @@ export type AppState = {
   };
 };
 
-export type AuthMode = "dev" | "access";
+export type AuthMode = "dev" | "password";
 
 export type Health = {
   ok: boolean;

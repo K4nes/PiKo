@@ -1,0 +1,8 @@
+FROM mcr.microsoft.com/playwright:v1.65.1-noble
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY e2e.config.ts ./
+COPY tests ./tests
+ENV CI=1
+CMD ["npx", "e2e", "run"]

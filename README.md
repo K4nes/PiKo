@@ -1,94 +1,205 @@
 # Pi Companion
 
-A private, Cloudflare-hosted agent team. Pi is the lead; specialist agents are created on request, keep their own threads and memory, and hand work to each other.
+Pi Companion is a self-hosted workspace for a small team of persistent AI agents.
 
-## Stack
+Pi is the lead. You chat with Pi. Pi can create specialist agents on request. Each agent keeps its own conversation, model, instructions, and memory. Agents can hand a task to another agent and return the result to the caller's thread.
 
-- Cloudflare Workers with Workers Assets
-- Hono API
-- React 19 + Vite + ui-sdk
-- One SQLite-backed `CompanionDO` per install
-- OpenAI-compatible model providers (OpenRouter or Custom)
+The app runs as one Node.js process with two SQLite databases. It is designed for one owner and a 2 vCPU / 2 GB host. There is no queue service, no external database, and no platform lock-in.
 
-## Local development
+## Features
+
+- **Durable agent runs.** [Pi Durable](https://pi.dev) owns model turns, tool calls, retries, checkpoints, and crash recovery. A restarted process resumes queued or interrupted work instead of losing it.
+- **Persistent agents.** Every agent has one Pi conversation and a separate workspace.
+- **Agent team.** The lead can create specialists. A task can move across agents with a cycle guard and a Stop control.
+- **Memory.** Each agent can store and recall durable facts. Memory is separate for every agent.
+- **Tools.** Agents can use `read`, `write`, `edit`, `bash`, `fetch_url`, `web_search`, `remember`, `recall`, `list_agents`, and `handoff`. Only the lead has `create_agent`.
+- **Local first.** The API and the React client are served by the same process. Data stays on your disk.
+- **Optional password login.** Use a password before exposing the server.
+
+## Requirements
+
+- Node.js 22.19 or newer.
+- npm.
+- Linux with `bubblewrap` for sandboxed agent bash.
+- Docker only when you run the Docker test stack.
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install bubblewrap
+```
+
+The server fails closed for agent bash when `bubblewrap` is missing. `PI_ALLOW_UNSANDBOXED_BASH=1` is for isolated test hosts only.
+
+## Quick start
 
 ```bash
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-Copy `.env.example` to `.env` and set:
-
-- `AUTH_DEV_BYPASS=1` for local work only.
-- `KEY_ENCRYPTION_SECRET` for provider keys at rest.
-- `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_ID` for a development model before the Models screen is configured.
-
 Open `http://127.0.0.1:5173`.
 
-Local mode has no password form. `/login` shows the local Access-design fallback; the dev bypass authenticates a local owner so the app is testable without Access. Production never sets `AUTH_DEV_BYPASS` and does not expose `/login`: Cloudflare Access protects the whole hostname.
+With `APP_PASSWORD` unset, every request is the local owner. Set `APP_PASSWORD` to enable the login page.
 
-## Test
+Add at least one model before you chat. You can use the **Settings → Models** screen, or seed a provider from `.env`:
+
+```dotenv
+MODEL_BASE_URL=https://api.river.ai/v1
+MODEL_API_KEY=your-key
+MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1017
+MODEL_NAME=DeepSeek V4.1 Flash
+```
+
+`MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_ID` must all be set. Seeding happens only while the app has no provider. After that, the Models screen is authoritative.
+
+`npm run dev` runs the server with Vite in middleware mode. Client edits hot-reload. Server edits restart the process.
+
+## Using the app
+
+1. **Chat with Pi.** Send a request in the lead thread.
+2. **Create an agent.** Ask Pi directly, for example: `Create a Research agent that checks primary sources.`
+3. **Let agents hand off work.** The recipient receives a task entry. The caller receives a result card.
+4. **Stop a chain.** Use the Stop control to abort running Pi tasks and block new handoffs in that chain.
+5. **Edit an agent.** Use Profile for name and avatar, Mind for instructions, and Memory for facts.
+6. **Change models and appearance.** Use the Settings screens.
+
+A task can visit each agent once. There is no numeric handoff limit.
+
+## Configuration
+
+Copy `.env.example` to `.env` for local work.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APP_PASSWORD` | unset | Password for `/login`. Unset means local-owner mode. Set it before exposing the server. |
+| `KEY_ENCRYPTION_SECRET` | generated | Encrypts provider keys at rest. When unset, the server writes `DATA_DIR/secret.key` once. Keep it stable. |
+| `DATA_DIR` | `./data` | Directory for databases, workspaces, and `secret.key`. |
+| `HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `APP_PASSWORD`. |
+| `PORT` | `8787` | HTTP port. |
+| `MODEL_BASE_URL` | unset | OpenAI-compatible base URL for the first provider. |
+| `MODEL_API_KEY` | unset | Key for that provider. |
+| `MODEL_ID` | unset | Model id. |
+| `MODEL_NAME` | `MODEL_ID` | Display name for that model. |
+| `MODEL_CONTEXT_WINDOW` | unset | Context window for that model. |
+| `ALLOW_INSECURE_DEV` | unset | Test hosts only: allow a non-loopback `HOST` without a password. |
+| `PI_ALLOW_UNSANDBOXED_BASH` | unset | Test hosts only: skip `bubblewrap` for agent bash. |
+
+## Tests
+
+Native browser tests:
 
 ```bash
 npm run test:e2e
 ```
 
-The suite starts the app, resets the local Durable Object state before each test, and runs in a real browser. It uses the local Magpie gateway configured in `e2e.config.ts` for agent-driven steps.
+The suite starts the app on `http://127.0.0.1:5173`, resets test data, and runs 33 tests. Model-backed tests need `MODEL_API_KEY`. The suite defaults to River's OpenAI-compatible endpoint and `deepseek-ai/DeepSeek-V4.1-Flash-1017`.
 
-## Deploy
+Run one file or watch it:
 
-1. Authenticate Wrangler:
+```bash
+npx e2e run tests/02-lead.e2e.ts
+npx e2e run tests/08-handoff.e2e.ts --headed
+```
 
-   ```bash
-   npx wrangler login
-   ```
+Docker tests:
 
-2. Set production secrets:
+```bash
+npm run test:docker
+```
 
-   ```bash
-   npx wrangler secret put KEY_ENCRYPTION_SECRET
-   ```
+This builds the app image and runs the same suite in a Playwright container. It needs Docker and a model key in `.env` or `MODEL_API_KEY`.
 
-3. Set the Access variables for the Worker:
+Useful test commands:
 
-   ```bash
-   npx wrangler secret put ACCESS_TEAM_DOMAIN   # team-name.cloudflareaccess.com
-   npx wrangler secret put ACCESS_AUD           # Access application audience tag
-   # Optional:
-   npx wrangler secret put ACCESS_LOGIN_URL
-   npx wrangler secret put ACCESS_LOGOUT_URL
-   ```
+```bash
+npx e2e list
+npx e2e report
+npx e2e doctor
+npx e2e run --last-failed
+```
 
-   Do not set `AUTH_DEV_BYPASS` in production.
+## Production
 
-4. Deploy:
+Build and run:
 
-   ```bash
-   npm run check
-   npm run deploy
-   ```
+```bash
+npm ci
+npm run build
+APP_PASSWORD=... KEY_ENCRYPTION_SECRET=... DATA_DIR=/var/lib/pi-companion npm start
+```
 
-5. Add a custom domain to the Worker. `workers_dev` and preview URLs are disabled so the only public hostname is the one Access protects. Current production: `https://pi.abysshq.my.id`.
+The server listens on `127.0.0.1:8787` by default. Put a TLS reverse proxy in front. The session cookie is marked `Secure` when the request uses HTTPS or `X-Forwarded-Proto: https`.
 
-6. In Cloudflare Zero Trust → Access → Applications, create a self-hosted application for the whole deployment hostname:
-   - Use the Cloudflare identity provider. Access signs the owner in at the edge.
-   - Add an **Allow** policy for the owner email only. Do not add a bypass for `/login` or `/assets/*`.
-   - Leave the block page on Access's default. A disallowed account sees the Access block and can retry with another account.
-   - Keep the app hostname behind Access; do not expose an unprotected route to the Durable Object or API.
-   - Do not create service tokens for browsers. A temporary service token for testing must be deleted after use.
+Docker:
 
-7. Verify in a browser:
-   - An unauthenticated visit redirects to the Cloudflare Access sign-in, not to the app.
-   - An allowed Cloudflare account reaches the lead thread.
-   - A disallowed account sees the Access block; it can retry with another account.
-   - A direct API request without a valid Access JWT is redirected or rejected at the edge. The Worker also verifies the JWT.
+```bash
+docker build -t pi-companion .
+docker run -d --name pi-companion \
+  -p 8787:8787 \
+  -e APP_PASSWORD='choose-a-password' \
+  -e KEY_ENCRYPTION_SECRET='keep-this-stable' \
+  -v pi-data:/data \
+  pi-companion
+```
 
-## App data
+The image binds `0.0.0.0`, so it requires `APP_PASSWORD`. Health check:
 
-The `CompanionDO` stores agents, threads, memory, tasks, settings, provider keys, and model catalogs in Durable Object SQLite. Local state lives under `.wrangler/state` and is reset by `npm run dev:e2e`.
+```bash
+curl http://127.0.0.1:8787/api/health
+```
 
-## Notes
+## Data and backup
 
-- Provider keys are encrypted with AES-GCM derived from `KEY_ENCRYPTION_SECRET` and never returned by the API.
-- Agent threads are isolated. Handoffs carry only the instruction and context the caller supplies.
-- A task may visit an agent at most once. Stop is the human control; there is no numeric handoff cap.
+Everything lives under `DATA_DIR`:
+
+- `app.sqlite` — agents, memory, tasks, settings, providers, models, and the agent-to-conversation map.
+- `pi.sqlite` — Pi transcripts, live run state, submissions, and Pi tasks.
+- `workspaces/<agent-id>/` — files used by the `read`, `write`, `edit`, and `bash` tools.
+- `secret.key` — generated when `KEY_ENCRYPTION_SECRET` is unset.
+
+One process must own `DATA_DIR`. Do not start two replicas on the same directory.
+
+To back up, stop the server and copy the whole `DATA_DIR`, including SQLite WAL/SHM files and agent workspaces.
+
+## How recovery works
+
+- Pi stores a submission before it starts work. A repeated request id returns the original submission instead of running the work twice.
+- Model turns and replay-safe tool calls checkpoint to SQLite. On startup, the harness resumes live work and reattaches app tasks.
+- A side-effecting tool that was interrupted returns an error result to the model instead of repeating an unsafe action.
+- The app's `tasks` table remains the chain ledger: root, parent, visited agents, status, result, and stop flag.
+
+## Security model
+
+- One owner, not a multi-tenant service. A reachable server is an owner session unless `APP_PASSWORD` is set.
+- Agent file tools are confined to `DATA_DIR/workspaces/<agent-id>`. Paths and symlinks that resolve outside are rejected.
+- Agent bash runs in a `bubblewrap` mount namespace with the workspace mounted, system paths read-only, a private `/tmp`, and a cleared environment.
+- Bash keeps network access. An agent can read public web content and write inside its workspace, but cannot read the databases or server environment through bash.
+- Provider keys are encrypted with a key derived separately from the session key. A stored key is never sent to a new base URL.
+- `fetch_url` blocks loopback, private, link-local, and metadata addresses. It follows redirects manually and caps response size.
+- Web pages, tool output, handoff text, and memory are marked as untrusted data in prompts. Prompt injection remains a risk. Treat the agent team as trusted with its workspace and network.
+
+## Architecture
+
+```
+Browser (React SPA)
+  |  HTTP + SSE
+  v
+Node.js process
+  +-- Hono API and session auth
+  +-- CompanionRuntime
+  |     +-- Pi Harness  ->  pi.sqlite
+  |     +-- AppDatabase ->  app.sqlite
+  +-- per-agent workspaces under DATA_DIR
+```
+
+Pi owns the durable execution path. The app owns roster, memory, tasks, settings, providers, and the mapping from agent id to Pi conversation id.
+
+## Troubleshooting
+
+- **Port already in use:** `PORT=5174 npm run dev`, or stop the process with `lsof -i :5173`.
+- **Model error:** open Settings → Models, test the connection, and set a default model.
+- **Agent bash fails immediately:** install `bubblewrap`. Use `PI_ALLOW_UNSANDBOXED_BASH=1` only in an isolated test environment.
+- **Tests cannot call the model:** check `MODEL_API_KEY`, `MODEL_BASE_URL`, and `MODEL_ID` in `.env`.
+- **Password reset:** changing `APP_PASSWORD` invalidates old sessions. Provider keys stay readable while `KEY_ENCRYPTION_SECRET` or `secret.key` is unchanged.

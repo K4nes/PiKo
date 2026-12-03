@@ -3,7 +3,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 test.describe('agent profile and mind', () => {
-  test('edits the profile and persona, and the next reply follows the persona', async ({ app, agent, screen, browser }) => {
+  test('edits the profile and persona, and the next reply follows the persona', async ({ app, screen, browser }) => {
     await app.open('/');
     await screen.getByLabel('Message Pi').waitFor();
     await screen.getByRole('button', { name: /New agent/ }).click();
@@ -43,8 +43,9 @@ test.describe('agent profile and mind', () => {
     await expect(screen.getByRole('status')).toHaveText('Persona saved.');
     await screen.getByRole('button', 'Close').click();
 
-    await agent.act('Send the message: Say hello');
-    await expect(screen.getByTestId('assistant-bubble')).toContainText('MIND-OK');
+    await screen.getByRole('textbox', 'Message Research Lab').fill('Say hello');
+    await screen.getByRole('button', 'Send message').click();
+    await expect(screen.getByTestId('assistant-bubble').last()).toContainText('MIND-OK', { timeout: 60_000 });
 
     await browser.reload();
     await expect(screen.getByRole('textbox', 'Message Research Lab')).toBeVisible();

@@ -1,20 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AgentFace } from "./AgentFace";
 
 type Health = {
-  authMode: "access" | "dev";
+  authMode: "dev" | "password";
   loginUrl: string;
 };
 
-function CloudMark({ size = 24 }: { size?: number }) {
+function LockMark({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M7.4 18.4h9.3a4.1 4.1 0 0 0 .6-8.1 6.1 6.1 0 0 0-11.6 1.5 3.4 3.4 0 0 0 1.7 6.6Z"
+      <rect
+        x="5.5"
+        y="10.5"
+        width="13"
+        height="9"
+        rx="2"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.4"
-        strokeLinejoin="round"
+      />
+      <path
+        d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
       />
     </svg>
   );
@@ -22,9 +32,11 @@ function CloudMark({ size = 24 }: { size?: number }) {
 
 export default function Login() {
   const [health, setHealth] = useState<Health | null>(null);
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const denied = new URLSearchParams(window.location.search).get("denied") === "1";
-  const local = health?.authMode === "dev";
-  const action = health?.loginUrl ?? "/";
+  const dev = health?.authMode === "dev";
 
   useEffect(() => {
     let live = true;
@@ -39,6 +51,29 @@ export default function Login() {
     };
   }, []);
 
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (response.ok) {
+        window.location.assign("/");
+        return;
+      }
+      setError("Wrong password.");
+    } catch {
+      setError("Wrong password.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
@@ -47,8 +82,8 @@ export default function Login() {
           Pi
         </span>
         <span className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] text-muted-foreground">
-          <CloudMark size={12} />
-          Cloudflare Access
+          <LockMark size={12} />
+          Private
         </span>
       </header>
       <main className="grid flex-1 place-items-center px-4 py-10">
@@ -59,29 +94,61 @@ export default function Login() {
               size={64}
             />
           </div>
-          <h1 className="mt-5 text-center text-lg font-semibold tracking-tight">
-            {denied ? "Access denied" : "Sign in to Pi"}
-          </h1>
-          <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-            {denied
-              ? "The Cloudflare account you used is not allowed by this deployment's Access policy."
-              : local
-                ? "This deployment is private. Local development uses a bypass; production uses Cloudflare Access."
-                : "This deployment is private. Use the Cloudflare account with access to it."}
-          </p>
-          <a
-            className="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            href={action}
-          >
-            <CloudMark size={16} />
-            {denied ? "Try another account" : "Continue with Cloudflare"}
-          </a>
+          <h1 className="mt-5 text-center text-lg font-semibold tracking-tight">Sign in to Pi</h1>
+          {denied ? (
+            <p className="mt-2 text-center text-xs leading-5 text-destructive" role="status">
+              Your previous sign-in was denied. Try again.
+            </p>
+          ) : null}
+          {health === null ? (
+            <p className="mt-5 text-center text-xs text-muted-foreground">Checking sign-in…</p>
+          ) : dev ? (
+            <>
+              <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">Local development mode.</p>
+              <a
+                className="mt-5 flex h-10 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                href="/"
+              >
+                Continue locally
+              </a>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
+                Enter the password for this Pi deployment.
+              </p>
+              <form className="mt-5 grid gap-2" onSubmit={handleSubmit}>
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="login-password">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  className="settings-input h-10 w-full"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={submitting}
+                  required
+                  autoFocus
+                />
+                {error ? (
+                  <p className="text-xs text-destructive" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                <button
+                  type="submit"
+                  className="mt-1 flex h-10 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-progress disabled:opacity-50"
+                  disabled={submitting}
+                >
+                  Sign in
+                </button>
+              </form>
+            </>
+          )}
           <p className="mt-4 text-center text-[10px] leading-4 text-muted-foreground">
-            {denied
-              ? "Access is managed by the owner. Ask them to add your Cloudflare account."
-              : local
-                ? "Local bypass. Production follows the Cloudflare Access policy."
-                : "No sign-up. Access follows the Cloudflare Access policy."}
+            {dev ? "No password is needed on this machine." : "This deployment is private."}
           </p>
         </div>
       </main>

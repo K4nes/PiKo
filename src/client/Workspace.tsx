@@ -679,6 +679,11 @@ export default function Workspace() {
       }
       if (event.type === "change") void load(activeRef.current);
     };
+    events.onopen = () => {
+      setLiveText("");
+      setLiveActivity([]);
+      setLiveTaskId(null);
+    };
     events.onerror = () => {
       // EventSource reconnects; the polling fallback keeps the thread current.
     };

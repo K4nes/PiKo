@@ -488,17 +488,7 @@ button {
   border-bottom: 1px solid var(--color-border);
 }
 
-.access-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  color: var(--color-muted);
-  font: 500 var(--text-2xs) / 1 var(--font-sans);
-}
+
 
 .login-main {
   flex: 1;

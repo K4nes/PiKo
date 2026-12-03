@@ -2,19 +2,15 @@ import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-test.describe('access shell', () => {
-  test('renders the Cloudflare sign-in page', async ({ app, screen }) => {
+test.describe('auth shell', () => {
+  test('renders the sign-in page', async ({ app, screen }) => {
     await app.open('/login');
 
     await expect(screen.getByRole('heading', 'Sign in to Pi')).toBeVisible();
-    await expect(screen.getByRole('link', 'Continue with Cloudflare')).toBeVisible();
-  });
-
-  test('renders the denied login page', async ({ app, screen }) => {
-    await app.open('/login?denied=1');
-
-    await expect(screen.getByRole('heading', 'Access denied')).toBeVisible();
-    await expect(screen.getByRole('link', 'Try another account')).toBeVisible();
+    await expect.poll(async () => {
+      if (await screen.getByLabel('Password').count()) return true;
+      return (await screen.getByText('Continue locally', { visible: true }).count()) > 0;
+    }).toBe(true);
   });
 
   test('renders the shell at a phone width', async ({ app, browser, screen }) => {
