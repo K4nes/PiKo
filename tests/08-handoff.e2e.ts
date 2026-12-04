@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 test.describe('handoff', () => {
   test('delegates a task, returns a result, and keeps both threads', async ({ app, screen, browser }) => {
@@ -74,33 +77,22 @@ test.describe('handoff failure', () => {
     const baseUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 
     try {
-      await fetch(`${baseUrl}/api/providers/custom`, {
-        method: 'PUT',
+      const providerRes = await fetch(`${baseUrl}/api/providers`, {
+        method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ baseUrl: `http://${modelHost}:${port}/v1`, key: 'test' }),
+        body: JSON.stringify({ name: 'Failing', baseUrl: `http://${modelHost}:${port}/v1`, key: 'test' }),
       });
+      if (!providerRes.ok) throw new Error(`Failing provider failed: ${providerRes.status}`);
+      const { provider: failingProvider } = (await providerRes.json()) as { provider: { id: string } };
       await fetch(`${baseUrl}/api/agents`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           name: 'Research',
           purpose: 'Finds sources',
-          modelProvider: 'custom',
+          modelProvider: failingProvider.id,
           modelId: 'failing-model',
         }),
-      });
-      await fetch(`${baseUrl}/api/providers/custom`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          baseUrl: process.env.MODEL_BASE_URL ?? 'https://api.river.ai/v1',
-          key: process.env.MODEL_API_KEY ?? 'local',
-        }),
-      });
-      await fetch(`${baseUrl}/api/models/default`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ providerId: 'custom', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' }),
       });
 
       await app.open('/');

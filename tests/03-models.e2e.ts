@@ -1,15 +1,26 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { MOCK_MODEL_ID, startMockProvider, type MockProvider } from './mock-provider';
 
-const model = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
-const baseUrl = process.env.MODEL_BASE_URL ?? 'https://api.river.ai/v1';
-const apiKey = process.env.MODEL_API_KEY ?? 'local';
+const model = MOCK_MODEL_ID;
+const apiKey = 'mock-key';
+let mock: MockProvider | null = null;
+
+test.beforeAll(async () => {
+  mock = await startMockProvider();
+});
+
+test.afterAll(async () => {
+  await mock?.close();
+  mock = null;
+});
 
 async function fillCustomProvider(screen: any, name: string) {
+  if (!mock) throw new Error('Mock provider is not running');
   await screen.getByRole('button', 'Add custom provider').click();
   await screen.getByLabel('Provider name').fill(name);
-  await screen.getByLabel('Base URL').fill(baseUrl);
+  await screen.getByLabel('Base URL').fill(mock.baseUrl);
   await screen.getByLabel('API key').fill(apiKey);
 }
 
