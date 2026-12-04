@@ -5,7 +5,7 @@ set -euo pipefail
 # Installs a prebuilt release tarball. It does not clone the repository or build.
 #
 # Usage:
-#   curl -fsSL <install.sh-url> | sudo -E bash
+#   curl -fsSL <install.sh-url> | sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash
 #
 # Environment:
 #   PIKO_REPO         GitHub repository (default K4nes/PiKo)
@@ -33,7 +33,7 @@ cleanup() { if [ -n "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi; }
 trap cleanup EXIT
 
 if [ "$(id -u)" -ne 0 ]; then
-  die "Root is required. Re-run with: sudo -E bash (or use the sudo install one-liner in the README)."
+  die "Root is required. Re-run with: sudo env GITHUB_TOKEN=\"\$GITHUB_TOKEN\" bash (see README)."
 fi
 if [ ! -r /etc/debian_version ]; then
   die "PiKo supports Debian and Ubuntu only. See docs/vps-setup.md."
