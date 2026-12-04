@@ -75,10 +75,12 @@ curl -fsSL \
   -H "Authorization: Bearer $GITHUB_TOKEN" \
   -H "Accept: application/vnd.github.raw" \
   https://api.github.com/repos/K4nes/PiKo/contents/scripts/install.sh \
-  | sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash
+  -o /tmp/piko-install.sh \
+  && sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash /tmp/piko-install.sh \
+  && rm -f /tmp/piko-install.sh
 ```
 
-`sudo env GITHUB_TOKEN="$GITHUB_TOKEN"` passes the token cleanly on both classic `sudo` and Ubuntu's `sudo-rs` (where `sudo -E` is ignored). The installer resolves `releases/latest` from `K4nes/PiKo` (override with `PIKO_REPO`) through the GitHub API, downloads the release asset with the token, verifies `.sha256` when the release has one, and starts `piko setup`.
+Saving the script first (instead of piping `curl | sudo bash`) keeps your terminal attached to `sudo` so `piko setup` can prompt interactively on Ubuntu (`sudo-rs` / `use_pty`). `sudo env GITHUB_TOKEN="$GITHUB_TOKEN"` passes the token cleanly on both classic `sudo` and `sudo-rs`. The installer resolves `releases/latest` from `K4nes/PiKo` (override with `PIKO_REPO`) through the GitHub API, downloads the release asset with the token, verifies `.sha256` when the release has one, and starts `piko setup`.
 
 If you already have a checkout, copy `scripts/install.sh` to the VPS and run `sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash install.sh` instead.
 
@@ -103,7 +105,9 @@ sudo PIKO_TARBALL=/root/piko.tar.gz bash scripts/install.sh
 Once the repository is public, no token is needed:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/K4nes/PiKo/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/K4nes/PiKo/main/scripts/install.sh -o /tmp/piko-install.sh \
+  && sudo bash /tmp/piko-install.sh \
+  && rm -f /tmp/piko-install.sh
 ```
 
 ### What the installer and `piko setup` configure

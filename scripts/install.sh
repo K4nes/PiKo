@@ -5,7 +5,7 @@ set -euo pipefail
 # Installs a prebuilt release tarball. It does not clone the repository or build.
 #
 # Usage:
-#   curl -fsSL <install.sh-url> | sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash
+#   curl -fsSL <install.sh-url> -o /tmp/piko-install.sh && sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash /tmp/piko-install.sh
 #
 # Environment:
 #   PIKO_REPO         GitHub repository (default K4nes/PiKo)
@@ -201,12 +201,17 @@ fi
 if [ "$PIKO_SKIP_SETUP" = "1" ]; then
   log "Skipping setup (PIKO_SKIP_SETUP=1)"
   echo "Finish later with: sudo piko setup"
-elif [ ! -e /dev/tty ]; then
-  warn "No terminal available. Finish with: sudo piko setup"
+elif [ ! -t 0 ]; then
+  # When piped into sudo (use_pty), /dev/tty is sudo's isolated PTY and never receives keyboard input.
+  echo
+  log "PiKo v$version installed"
+  echo "  Finish setup in your terminal:"
+  echo "    sudo piko setup"
+  exit 0
 else
   log "Starting interactive setup"
   PIKO_REPO="$PIKO_REPO" PIKO_DATA_DIR="$PIKO_DATA_DIR" PIKO_INSTALL_DIR="$PIKO_INSTALL_DIR" \
-    /usr/local/bin/piko setup </dev/tty
+    /usr/local/bin/piko setup
 fi
 
 echo

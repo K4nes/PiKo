@@ -46,12 +46,14 @@ curl -fsSL \
   -H "Authorization: Bearer $GITHUB_TOKEN" \
   -H "Accept: application/vnd.github.raw" \
   https://api.github.com/repos/K4nes/PiKo/contents/scripts/install.sh \
-  | sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash
+  -o /tmp/piko-install.sh \
+  && sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash /tmp/piko-install.sh \
+  && rm -f /tmp/piko-install.sh
 ```
 
 If you already have a checkout, copy `scripts/install.sh` to the VPS and run `sudo env GITHUB_TOKEN="$GITHUB_TOKEN" bash install.sh`.
 
-`sudo env GITHUB_TOKEN="$GITHUB_TOKEN"` passes the token on both classic `sudo` and `sudo-rs` (where `sudo -E` is ignored). The installer:
+Saving the script first keeps your terminal attached to `sudo` so `piko setup` can prompt interactively (piping `curl | sudo bash` detaches keyboard input under `sudo`'s `use_pty`). `sudo env GITHUB_TOKEN="$GITHUB_TOKEN"` passes the token on both classic `sudo` and `sudo-rs`. The installer:
 
 1. Installs Debian packages, Node.js 24 LTS when needed, `bubblewrap`, and Tailscale.
 2. Verifies `bubblewrap` can create user namespaces.
