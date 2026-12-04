@@ -59,6 +59,77 @@ MODEL_NAME=DeepSeek V4.1 Flash
 
 `npm run dev` runs the server with Vite in middleware mode. Client edits hot-reload. Server edits restart the process.
 
+## VPS quick setup (Tailscale)
+
+Install PiKo on a Debian or Ubuntu VPS from a prebuilt release. Nothing is cloned or built on the server. PiKo binds `127.0.0.1`, and `tailscale serve` publishes it as private HTTPS on your tailnet. No public port is opened. The full operational guide is [docs/vps-setup.md](docs/vps-setup.md).
+
+### Private repository (current)
+
+Create a fine-grained GitHub token with **Contents: Read** for this repository, then run:
+
+Raw file URLs do not work for a private repository, so fetch `install.sh` through the GitHub contents API:
+
+```bash
+export GITHUB_TOKEN=<fine-grained-token>
+curl -fsSL \
+  -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/K4nes/PiKo/contents/scripts/install.sh \
+  | sudo -E bash
+```
+
+The `-E` flag passes `GITHUB_TOKEN` through `sudo`. The installer resolves `releases/latest` from `K4nes/PiKo` (override with `PIKO_REPO`) through the GitHub API, downloads the release asset with the token, verifies `.sha256` when the release has one, and starts `piko setup`.
+
+If you already have a checkout, copy `scripts/install.sh` to the VPS and run `sudo -E bash install.sh` instead.
+
+### From a local tarball
+
+Build once on a development machine:
+
+```bash
+npm run pack:release
+```
+
+Copy `dist/release/piko.tar.gz` to the VPS, then run the installer from a checkout, or set the tarball with any installer copy:
+
+```bash
+sudo PIKO_TARBALL=/root/piko.tar.gz bash scripts/install.sh
+```
+
+`PIKO_TARBALL` also accepts a direct URL. Use it to test before cutting a GitHub release.
+
+### Public repository
+
+Once the repository is public, no token is needed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/K4nes/PiKo/main/scripts/install.sh | sudo bash
+```
+
+### What the installer and `piko setup` configure
+
+1. Debian packages, Node.js 24 LTS when needed, `bubblewrap`, and Tailscale.
+2. A `piko` system user and `/var/lib/piko` owned by it.
+3. Private HTTPS with `tailscale serve`. Setup connects Tailscale, prints the MagicDNS URL, and explains how to enable HTTPS certificates when the tailnet has none.
+4. `/var/lib/piko/.env` (mode 0600): `HOST=127.0.0.1`, `PORT=8787`, an optional `APP_PASSWORD`, a stable encryption secret, and an optional first model provider.
+5. `/etc/systemd/system/piko.service`, running as `piko` with `Restart=always`. It never runs as root and does not restrict `bubblewrap` user namespaces.
+
+### Daily commands
+
+```bash
+piko status     # version, service, health, and Tailscale URL
+piko logs       # follow the journal (--no-follow, -n <lines>)
+piko doctor     # check Node, bubblewrap, data, service, health, Tailscale
+piko update     # install the latest release, or --tarball / --version / --repo
+piko setup      # change configuration without losing existing values
+piko restart    # also start and stop
+piko uninstall  # keeps DATA_DIR unless you pass --purge
+```
+
+### Security note
+
+Agent `bash` keeps network access. Restrict the PiKo VPS node with a Tailscale ACL so it can reach only what it needs, for example no access to laptops or other sensitive devices on the tailnet. Restricting outbound access from `tag:piko` limits what a prompt-injected agent can reach.
+
 ## Using the app
 
 1. **Chat with Pi.** Send a request in the lead thread.
@@ -95,6 +166,8 @@ Copy `.env.example` to `.env` for local work.
 | --- | --- | --- |
 | `APP_PASSWORD` | unset | Password for `/login`. Unset means local-owner mode. Set it before exposing the server. |
 | `KEY_ENCRYPTION_SECRET` | generated | Encrypts provider keys at rest. When unset, the server writes `DATA_DIR/secret.key` once. Keep it stable. |
+| `PIKO_ENV_FILE` | unset | Env file loaded before `DATA_DIR/.env` and `./.env`. |
+| `PIKO_REPO` | unset | GitHub repository used by `piko update`. |
 | `DATA_DIR` | `./data` | Directory for databases, workspaces, and `secret.key`. |
 | `HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `APP_PASSWORD`. |
 | `PORT` | `8787` | HTTP port. |

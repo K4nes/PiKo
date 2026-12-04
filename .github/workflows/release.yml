@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run check
+
+      - name: Pack release tarball
+        run: bash scripts/pack-release.sh --skip-build
+
+      - name: Verify no native binaries
+        run: |
+          mkdir -p /tmp/piko-release-check
+          tar -xzf dist/release/piko.tar.gz -C /tmp/piko-release-check
+          if find /tmp/piko-release-check/node_modules -name '*.node' -print -quit | grep -q .; then
+            echo "Native binaries found in the release tarball." >&2
+            exit 1
+          fi
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/release/piko.tar.gz
+            dist/release/piko.tar.gz.sha256
+            dist/release/piko-v*.tar.gz
+            dist/release/piko-v*.tar.gz.sha256
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

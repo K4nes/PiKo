@@ -22,6 +22,23 @@ function env(name: string): string | null {
   return value ? value : null;
 }
 
+// Loads env files in order. process.loadEnvFile never overrides values already set.
+function loadEnvFiles(): void {
+  const load = (file: string): void => {
+    if (!existsSync(file)) return;
+    try {
+      process.loadEnvFile(file);
+    } catch {
+      // Unreadable env file: keep values from the process environment.
+    }
+  };
+  const explicit = env("PIKO_ENV_FILE");
+  if (explicit) load(resolve(explicit));
+  const configuredDataDir = env("DATA_DIR");
+  if (configuredDataDir) load(resolve(configuredDataDir, ".env"));
+  load(resolve(".env"));
+}
+
 function dataDir(): string {
   const dir = resolve(env("DATA_DIR") ?? "./data");
   mkdirSync(dir, { recursive: true });
@@ -48,11 +65,7 @@ function loopback(host: string): boolean {
 }
 
 export function loadConfig(): Config {
-  try {
-    process.loadEnvFile();
-  } catch {
-    // No .env file; process environment wins.
-  }
+  loadEnvFiles();
   const dir = dataDir();
   const host = env("HOST") ?? "127.0.0.1";
   const password = env("APP_PASSWORD");
