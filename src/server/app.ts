@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import type { AuthUser, MessageSubmitMode } from "../shared/types.ts";
 import { authMode, authenticate, checkPassword, clearSessionCookie, sessionCookie } from "./auth.ts";
 import type { Config } from "./config.ts";
@@ -9,8 +10,17 @@ type AppEnv = {
   Variables: { user: AuthUser };
 };
 
+const RUNTIME_INFO = {
+  build: "v3",
+  runtime: "Node.js",
+  storage: "SQLite (WAL)",
+};
+
 export function createApi(runtime: PiKoRuntime, config: Config) {
   const app = new Hono<AppEnv>();
+  const compressResponse = compress();
+
+  app.use("*", (c, next) => (c.req.path === "/api/stream" ? next() : compressResponse(c, next)));
 
   app.get("/api/health", (c) => c.json({
     ok: true,
@@ -53,11 +63,16 @@ export function createApi(runtime: PiKoRuntime, config: Config) {
     return c.json({
       ...state,
       user: c.get("user"),
-      runtime: {
-        build: "v3",
-        runtime: "Node.js",
-        storage: "SQLite (WAL)",
-      },
+      runtime: RUNTIME_INFO,
+    });
+  });
+
+  app.get("/api/settings/state", (c) => {
+    const state = runtime.settingsState();
+    return c.json({
+      ...state,
+      user: c.get("user"),
+      runtime: RUNTIME_INFO,
     });
   });
 

@@ -11,7 +11,7 @@ import {
   Settings as SettingsIcon,
   Wrench,
 } from "lucide-react";
-import { type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type WheelEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Agent, AppState, Entry, MessageSubmitMode, ReasoningLevel, Task } from "../shared/types";
@@ -31,6 +31,8 @@ import { AgentFace } from "./AgentFace";
 import { BotSettings } from "./BotSettings";
 import { NewAgent } from "./NewAgent";
 import { providerLabel } from "./providerLabel";
+import { navigate } from "./router";
+import { cacheWorkspaceState, readWorkspaceState } from "./stateCache";
 import { UpdateToast, useUpdateMonitor } from "./UpdateToast";
 import { Button } from "@/components/motion/button";
 import {
@@ -557,14 +559,16 @@ function AvatarForMessage({ agent }: { agent: Agent }) {
   return <AgentFace agent={agent} size={26} />;
 }
 
-function PersistedEntry({
+const PersistedEntry = memo(function PersistedEntry({
   entry,
-  state,
+  agents,
+  tasksById,
   activeAgent,
   onOpenAgent,
 }: {
   entry: Entry;
-  state: AppState;
+  agents: Agent[];
+  tasksById: Map<string, Task>;
   activeAgent: Agent;
   onOpenAgent: (id: string) => void;
 }) {
@@ -598,8 +602,8 @@ function PersistedEntry({
     );
   }
   if (entry.kind === "handoff") {
-    const task = state.tasks.find((item) => item.id === entry.data.taskId);
-    const targetAgent = state.agents.find(
+    const task = tasksById.get(String(entry.data.taskId));
+    const targetAgent = agents.find(
       (item) => item.id === task?.recipientAgentId || item.name === entry.data.toName,
     );
     return (
@@ -643,7 +647,7 @@ function PersistedEntry({
     return <div className="py-1 text-center text-[11px] text-muted-foreground">{String(entry.data.text ?? "")}</div>;
   }
   return null;
-}
+});
 
 function ActivityBlock({ entries, live }: { entries: Entry[]; live?: boolean }) {
   const items = activityItems(entries);
@@ -729,7 +733,7 @@ function AgentsSheet({
           user={state.user}
           onSettings={() => {
             onOpenChange(false);
-            window.location.assign("/settings");
+            navigate("/settings");
           }}
         />
       </div>
@@ -738,8 +742,8 @@ function AgentsSheet({
 }
 
 export default function Workspace() {
-  const [state, setState] = useState<AppState | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [state, setState] = useState<AppState | null>(readWorkspaceState);
+  const [activeId, setActiveId] = useState<string | null>(() => readWorkspaceState()?.activeAgentId ?? null);
   const [agentQuery, setAgentQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [chatModel, setChatModel] = useState("");
@@ -756,6 +760,8 @@ export default function Workspace() {
   const scrollRef = useRef<HTMLElement | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
   const pollFailuresRef = useRef(0);
+  const streamOpenRef = useRef(false);
+  const changeTimerRef = useRef<number | null>(null);
   const wide = useMediaQuery("(min-width: 900px)");
   const updateController = useUpdateMonitor();
 
@@ -772,7 +778,7 @@ export default function Workspace() {
     try {
       let next = await getState(agentId ?? activeAgentFromStorage() ?? undefined, { signal: controller.signal });
       if (!agentId && next.settings.general.startPage === "settings") {
-        window.location.assign("/settings");
+        navigate("/settings");
         return;
       }
       if (!agentId && next.settings.general.startPage === "lead") {
@@ -782,6 +788,7 @@ export default function Workspace() {
       if (controller.signal.aborted) return;
       pollFailuresRef.current = 0;
       setState(next);
+      cacheWorkspaceState(next);
       setActiveId(next.activeAgentId);
       activeRef.current = next.activeAgentId;
       localStorage.setItem(ACTIVE_AGENT_STORAGE, next.activeAgentId);
@@ -821,6 +828,13 @@ export default function Workspace() {
 
   useEffect(() => {
     const events = new EventSource("/api/stream");
+    const scheduleLoad = () => {
+      if (changeTimerRef.current !== null) window.clearTimeout(changeTimerRef.current);
+      changeTimerRef.current = window.setTimeout(() => {
+        changeTimerRef.current = null;
+        void load(activeRef.current, { silent: true });
+      }, 250);
+    };
     events.onmessage = (message) => {
       let event: {
         type?: string;
@@ -871,21 +885,30 @@ export default function Workspace() {
         });
         return;
       }
-      if (event.type === "change") void load(activeRef.current, { silent: true });
+      if (event.type === "change") scheduleLoad();
     };
     events.onopen = () => {
+      streamOpenRef.current = true;
       setLiveText("");
       setLiveActivity([]);
       pollFailuresRef.current = 0;
     };
     events.onerror = () => {
-      // EventSource reconnects; the polling fallback keeps the thread current.
+      if (!streamOpenRef.current) return;
+      streamOpenRef.current = false;
+      void load(activeRef.current, { silent: true });
     };
-    return () => events.close();
+    return () => {
+      streamOpenRef.current = false;
+      if (changeTimerRef.current !== null) window.clearTimeout(changeTimerRef.current);
+      events.close();
+    };
   }, [load]);
 
   useEffect(() => {
-    const timer = setInterval(() => void load(activeRef.current, { silent: true }), 4000);
+    const timer = setInterval(() => {
+      if (!streamOpenRef.current) void load(activeRef.current, { silent: true });
+    }, 4000);
     const refresh = () => {
       if (document.visibilityState === "visible") void load(activeRef.current, { silent: true });
     };
@@ -904,6 +927,7 @@ export default function Workspace() {
   const elapsed = useElapsed(Boolean(activeAgent?.state === "working" || activeAgent?.state === "queued"));
   const working = activeAgent?.state === "working" || activeAgent?.state === "queued";
   const blocks = useMemo(() => (state ? chatBlocks(state.entries) : []), [state]);
+  const tasksById = useMemo(() => new Map((state?.tasks ?? []).map((task) => [task.id, task])), [state?.tasks]);
   const activeAgentTasks = (state?.tasks ?? []).filter(
     (task) => task.recipientAgentId === activeAgent?.id && (task.status === "running" || task.status === "queued"),
   );
@@ -986,13 +1010,13 @@ export default function Workspace() {
     }
   }
 
-  function selectAgent(id: string) {
+  const selectAgent = useCallback((id: string) => {
     activeRef.current = id;
     setActiveId(id);
     setLiveText("");
     setLiveActivity([]);
     void load(id);
-  }
+  }, [load]);
 
   async function send(text: string, mode: MessageSubmitMode = "queue") {
     if (!activeAgent || !text) return;
@@ -1167,7 +1191,7 @@ export default function Workspace() {
               <Plus className="size-3.5" />
               New agent
             </Button>
-            <AccountMenu user={state.user} onSettings={() => window.location.assign("/settings")} />
+            <AccountMenu user={state.user} onSettings={() => navigate("/settings")} />
           </div>
         </aside>
 
@@ -1226,7 +1250,8 @@ export default function Workspace() {
                       <PersistedEntry
                         key={entry.id}
                         entry={entry}
-                        state={state}
+                        agents={state.agents}
+                        tasksById={tasksById}
                         activeAgent={activeAgent}
                         onOpenAgent={selectAgent}
                       />

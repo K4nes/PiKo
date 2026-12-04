@@ -1,5 +1,4 @@
-import "boopface";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoopFace } from "boopface";
 import type { Agent } from "../shared/types";
 
@@ -18,6 +17,15 @@ const ROUNDNESS: Record<Agent["faceShape"], { view: "2d" | "3d"; roundness: numb
   "3d": { view: "3d", roundness: 75 },
 };
 
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 export function AgentFace({
   agent,
   size = 26,
@@ -25,35 +33,45 @@ export function AgentFace({
   className,
 }: AgentFaceProps) {
   const hostRef = useRef<HTMLSpanElement>(null);
-  const faceRef = useRef<BoopFace | null>(null);
+  const [face, setFace] = useState<BoopFace | null>(null);
   const previousState = useRef(agent.state);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const face = document.createElement("boop-face") as BoopFace;
-    face.setAttribute("size", String(size));
-    face.setAttribute("idle-gaze", "false");
-    face.setAttribute("auto-sleep", "0");
-    face.setAttribute("motion", "auto");
-    if (!interactive) {
-      face.setAttribute("petting", "false");
-      face.setAttribute("press-squeeze", "false");
-      face.setAttribute("antenna-drag", "false");
-    }
-    face.style.width = `${size}px`;
-    face.style.height = `${size}px`;
-    face.style.display = "block";
-    host.appendChild(face);
-    faceRef.current = face;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      || document.documentElement.dataset.reduceMotion === "true";
+    if (reduceMotion) return;
+    let cancelled = false;
+    let element: BoopFace | null = null;
+    void import("boopface")
+      .then(() => {
+        if (cancelled || !hostRef.current) return;
+        element = document.createElement("boop-face") as BoopFace;
+        element.setAttribute("size", String(size));
+        element.setAttribute("idle-gaze", "false");
+        element.setAttribute("auto-sleep", "0");
+        element.setAttribute("motion", "auto");
+        if (!interactive) {
+          element.setAttribute("petting", "false");
+          element.setAttribute("press-squeeze", "false");
+          element.setAttribute("antenna-drag", "false");
+        }
+        element.style.width = `${size}px`;
+        element.style.height = `${size}px`;
+        element.style.display = "block";
+        hostRef.current.appendChild(element);
+        setFace(element);
+      })
+      .catch(() => {});
     return () => {
-      faceRef.current = null;
-      face.remove();
+      cancelled = true;
+      element?.remove();
+      setFace(null);
     };
   }, [size, interactive]);
 
   useEffect(() => {
-    const face = faceRef.current;
     if (!face) return;
     const shape = ROUNDNESS[agent.faceShape] ?? ROUNDNESS.round;
     face.setView(shape.view);
@@ -69,10 +87,9 @@ export function AgentFace({
     } else {
       face.setSkin(null);
     }
-  }, [agent.faceShape, agent.faceColor, agent.eyeColor, agent.skin]);
+  }, [face, agent.faceShape, agent.faceColor, agent.eyeColor, agent.skin]);
 
   useEffect(() => {
-    const face = faceRef.current;
     if (!face) return;
     const previous = previousState.current;
     previousState.current = agent.state;
@@ -83,7 +100,7 @@ export function AgentFace({
       face.reset();
       if (previous === "working" || previous === "queued") void face.play("success");
     }
-  }, [agent.state]);
+  }, [face, agent.state]);
 
   return (
     <span
@@ -92,7 +109,21 @@ export function AgentFace({
       data-agent-face={agent.state}
       role="img"
       aria-label={`${agent.name} avatar`}
-      style={{ width: size, height: size, flex: "none" }}
-    />
+      style={{ width: size, height: size, flex: "none", position: "relative" }}
+    >
+      {face ? null : (
+        <span
+          className="agent-face-fallback"
+          aria-hidden="true"
+          style={{
+            background: agent.faceColor,
+            color: agent.eyeColor,
+            fontSize: Math.max(9, Math.round(size * 0.34)),
+          }}
+        >
+          {initials(agent.name)}
+        </span>
+      )}
+    </span>
   );
 }

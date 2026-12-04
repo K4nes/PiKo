@@ -1,4 +1,14 @@
-import type { AppState, Health, MessageSubmitMode, ModelInfo, Provider, ReasoningLevel, UpdateStatus } from "../shared/types";
+import type {
+  AppearanceSettings,
+  AppState,
+  Health,
+  MessageSubmitMode,
+  ModelInfo,
+  Provider,
+  ReasoningLevel,
+  SettingsState,
+  UpdateStatus,
+} from "../shared/types";
 
 export class Unauthorized extends Error {}
 
@@ -46,6 +56,13 @@ export async function getState(agentId?: string, options?: { signal?: AbortSigna
   if (response.status === 401) throw new Unauthorized("unauthorized");
   if (!response.ok) throw new Error(`State request failed: ${response.status}`);
   return response.json() as Promise<AppState>;
+}
+
+export async function getSettingsState(options?: { signal?: AbortSignal }): Promise<SettingsState> {
+  const response = await fetchWithRetry("/api/settings/state", { signal: options?.signal }, 1);
+  if (response.status === 401) throw new Unauthorized("unauthorized");
+  if (!response.ok) throw new Error(`Settings request failed: ${response.status}`);
+  return response.json() as Promise<SettingsState>;
 }
 
 export async function getHealth(): Promise<Health> {
@@ -247,11 +264,31 @@ export function updateAppearance(body: {
   });
 }
 
-export function applyAppearance(appearance: { mode: string; family: string }): void {
+const APPEARANCE_STORAGE = "piko.appearance";
+
+export function applyAppearance(appearance: AppearanceSettings): void {
   document.documentElement.dataset.mode = appearance.mode;
   document.documentElement.dataset.family = appearance.family;
   const dark =
     appearance.mode === "dark" ||
     (appearance.mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
+  try {
+    window.localStorage.setItem(APPEARANCE_STORAGE, JSON.stringify(appearance));
+  } catch {
+    // Blocked storage should not break theme changes.
+  }
+}
+
+export function applyStoredAppearance(): void {
+  try {
+    const raw = window.localStorage.getItem(APPEARANCE_STORAGE);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<AppearanceSettings>;
+    if (parsed.mode !== "light" && parsed.mode !== "dark" && parsed.mode !== "system") return;
+    if (typeof parsed.family !== "string" || !parsed.family) return;
+    applyAppearance({ mode: parsed.mode, family: parsed.family });
+  } catch {
+    // No usable stored appearance.
+  }
 }

@@ -1,6 +1,6 @@
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { AppState, BuiltinProviderId, Provider } from "../shared/types";
+import type { BuiltinProviderId, Provider, SettingsState } from "../shared/types";
 import { MemoryIndex } from "./Memory";
 import { ModelCombobox } from "@/components/agents/model-combobox";
 import {
@@ -20,7 +20,7 @@ import {
   applyAppearance,
   createProvider,
   deleteProvider,
-  getState,
+  getSettingsState,
   readableErrorMessage,
   refreshProvider,
   saveDefaultModel,
@@ -32,6 +32,8 @@ import {
   updateAppearance,
   updateGeneralSettings,
 } from "./api";
+import { navigate, usePathname } from "./router";
+import { cacheSettingsState, readSettingsState } from "./stateCache";
 import { providerLabel } from "./providerLabel";
 import { UpdateToast, useUpdateMonitor, type UpdateController } from "./UpdateToast";
 
@@ -126,7 +128,7 @@ function GeneralSettings({
   onSaved,
   updateController,
 }: {
-  state: AppState;
+  state: SettingsState;
   onSaved: () => Promise<void> | void;
   updateController: UpdateController;
 }) {
@@ -328,7 +330,7 @@ const THEMES = [
   ["onedark", "One Dark"],
 ] as const;
 
-function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () => Promise<void> | void }) {
+function AppearanceSettings({ state, onSaved }: { state: SettingsState; onSaved: () => Promise<void> | void }) {
   const [mode, setMode] = useState(state.settings.appearance.mode);
   const [family, setFamily] = useState(state.settings.appearance.family);
   const [message, setMessage] = useState<string | null>(null);
@@ -430,7 +432,7 @@ function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () =
 }
 
 export default function Settings() {
-  const [state, setState] = useState<AppState | null>(null);
+  const [state, setState] = useState<SettingsState | null>(readSettingsState);
   const [selected, setSelected] = useState<string>(BUILTIN_PROVIDERS[0]!.id);
   const [providerName, setProviderName] = useState("OpenRouter");
   const [baseUrl, setBaseUrl] = useState("");
@@ -440,20 +442,20 @@ export default function Settings() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
   const updateController = useUpdateMonitor();
-  const [view, setView] = useState<"general" | "models" | "appearance" | "memory">(
-    window.location.pathname.endsWith("/memory")
-      ? "memory"
-      : window.location.pathname.endsWith("/appearance")
-        ? "appearance"
-        : window.location.pathname.endsWith("/general")
-          ? "general"
-          : "models",
-  );
+  const pathname = usePathname();
+  const view = pathname.endsWith("/memory")
+    ? "memory"
+    : pathname.endsWith("/appearance")
+      ? "appearance"
+      : pathname.endsWith("/general")
+        ? "general"
+        : "models";
 
   async function load() {
     try {
-      const next = await getState();
+      const next = await getSettingsState();
       setState(next);
+      cacheSettingsState(next);
       document.documentElement.dataset.reduceMotion = String(next.settings.general.reduceMotion);
       applyAppearance(next.settings.appearance);
       document.title = next.settings.general.name;
@@ -647,7 +649,7 @@ export default function Settings() {
           variant="outline"
           size="sm"
           className="h-8 gap-1.5 rounded-xl border-border bg-card px-2.5 text-xs font-medium text-foreground"
-          onClick={() => window.location.assign("/")}
+          onClick={() => navigate("/")}
         >
           <ArrowLeft className="size-3.5" />
           <span>Chats</span>
@@ -665,10 +667,7 @@ export default function Settings() {
             type="button"
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${view === item.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             aria-current={view === item.id ? "page" : undefined}
-            onClick={() => {
-              setView(item.id);
-              window.history.replaceState(null, "", item.id === "models" ? "/settings" : `/settings/${item.id}`);
-            }}
+            onClick={() => navigate(item.id === "models" ? "/settings" : `/settings/${item.id}`, { replace: true })}
           >
             {item.label}
           </button>
@@ -691,7 +690,7 @@ export default function Settings() {
                 variant="outline"
                 size="sm"
                 className="piko-card h-8 gap-1.5 rounded-xl border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-card/80"
-                onClick={() => window.location.assign("/")}
+                onClick={() => navigate("/")}
               >
                 <ArrowLeft className="size-3.5" />
                 <span>Chats</span>
@@ -716,10 +715,7 @@ export default function Settings() {
                     : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
                 }`}
                 aria-current={view === item.id ? "page" : undefined}
-                onClick={() => {
-                  setView(item.id);
-                  window.history.replaceState(null, "", item.id === "models" ? "/settings" : `/settings/${item.id}`);
-                }}
+                onClick={() => navigate(item.id === "models" ? "/settings" : `/settings/${item.id}`, { replace: true })}
               >
                 {item.label}
               </button>
