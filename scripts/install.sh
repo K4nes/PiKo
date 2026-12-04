@@ -178,6 +178,8 @@ if [ -e "$target" ]; then
   target="$target-$(date +%s)"
 fi
 mv "$extract" "$target"
+chmod 0755 "$target"
+chmod -R a+rX "$target"
 chmod +x "$target/bin/piko.mjs"
 ln -sfn "$target" "$PIKO_INSTALL_DIR/current"
 install -d -m 0755 /usr/local/bin

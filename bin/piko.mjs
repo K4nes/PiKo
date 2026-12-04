@@ -934,6 +934,8 @@ async function cmdUpdate(flags) {
     // Never delete a live release; a same-tag re-deploy gets its own directory.
     if (existsSync(target)) target = join(releasesDir, `${dirName}-${Date.now()}`);
     renameSync(staging, target);
+    chmodSync(target, 0o755);
+    run("chmod", ["-R", "a+rX", target]);
     if (existsSync(join(target, "bin/piko.mjs"))) chmodSync(join(target, "bin/piko.mjs"), 0o755);
     ok(`Extracted ${installedVersion} to ${target}`);
 

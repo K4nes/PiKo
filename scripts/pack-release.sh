@@ -63,6 +63,10 @@ mkdir -p "$OUT_DIR"
 VERSIONED="$OUT_DIR/piko-v$VERSION.tar.gz"
 STABLE="$OUT_DIR/piko.tar.gz"
 
+# mktemp -d creates STAGE with mode 0700; normalize so non-root service user `piko` can read and chdir.
+chmod 0755 "$STAGE"
+chmod -R a+rX "$STAGE"
+
 echo "==> Packing $VERSIONED"
 tar --sort=name --owner=0 --group=0 --numeric-owner \
   -czf "$VERSIONED" -C "$STAGE" .
