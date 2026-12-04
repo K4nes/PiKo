@@ -25,7 +25,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { Models } from "@earendil-works/pi-ai";
-import type { AppSettings, AppState, Entry, ModelInfo, Provider } from "../shared/types.ts";
+import type { AppSettings, AppState, Entry, MessageSubmitMode, ModelInfo, Provider, ReasoningLevel } from "../shared/types.ts";
 import type { Config } from "./config.ts";
 import { AppDatabase, LEAD_ID, type AgentRow, type TaskRow } from "./db.ts";
 import { buildModels } from "./models.ts";
@@ -344,11 +344,15 @@ export class PiKoRuntime {
     const signature = `${model?.provider ?? ""}/${model?.modelId ?? ""}|${cwd}|${agent.lead ? "lead" : "specialist"}|${agent.reasoning}`;
     if (this.#configured.get(agentId) === signature) return;
     const info = model ? this.db.models().find((item) => item.providerId === model.provider && item.id === model.modelId) : undefined;
-    const thinkingLevel = agent.reasoning !== "auto"
-      && info?.reasoning
-      && info.efforts.includes(agent.reasoning)
-      ? agent.reasoning
-      : null;
+    const reasoningEnabled = Boolean(info?.reasoning);
+    const autoLevel = info?.efforts.find((level) => level === "medium")
+      ?? info?.efforts.find((level): level is Exclude<ReasoningLevel, "auto"> => level !== "auto" && level !== "off")
+      ?? "medium";
+    const thinkingLevel: Exclude<ReasoningLevel, "auto"> = !reasoningEnabled
+      ? "off"
+      : agent.reasoning === "auto"
+        ? autoLevel
+        : agent.reasoning;
     const createAgent = this.#piko.tools?.find((tool) => tool.name === "create_agent");
     await conversation.configure({
       ...(model ? { model } : {}),
@@ -601,7 +605,7 @@ export class PiKoRuntime {
     };
   }
 
-  async sendMessage(agentId: string, text: string): Promise<{ taskId: string }> {
+  async sendMessage(agentId: string, text: string, mode: MessageSubmitMode = "queue"): Promise<{ taskId: string }> {
     const agent = this.db.agentRow(agentId);
     if (!agent) throw new Error("Agent not found.");
     const trimmed = text.trim();
@@ -615,7 +619,7 @@ export class PiKoRuntime {
       visited: [agentId],
     });
     try {
-      await this.#submitTask(task);
+      await this.#submitTask(task, mode);
       this.changed(agentId);
       return { taskId: task.id };
     } catch (error) {
@@ -644,7 +648,7 @@ export class PiKoRuntime {
     };
   }
 
-  async #submitTask(task: TaskRow): Promise<Submission> {
+  async #submitTask(task: TaskRow, mode: MessageSubmitMode = "queue"): Promise<Submission> {
     const agent = this.db.agentRow(task.recipient_agent_id);
     if (!agent) throw new Error("The recipient agent no longer exists.");
     if (!this.#resolveModel(agent)) throw new Error("No model is configured. Open Settings -> Models and connect a provider.");
@@ -653,13 +657,23 @@ export class PiKoRuntime {
     const conversation = await this.ensureSession(agent.id);
     await this.#prepare(agent.id, conversation);
     const draft = this.#taskDraft(task);
-    const submission = await conversation.submit({
-      type: "input",
+    const input = {
+      type: "input" as const,
       content: draft.content,
       requestId: task.id,
-      whenBusy: "followUp",
       entry: draft.entry as never,
-    }, ctx);
+    };
+    let submission: Submission;
+    if (mode === "steer") {
+      try {
+        submission = await conversation.submit({ ...input, whenBusy: "steer" }, ctx);
+      } catch {
+        // If the active turn finished between click and submit, queue normally.
+        submission = await conversation.submit({ ...input, whenBusy: "followUp" }, ctx);
+      }
+    } else {
+      submission = await conversation.submit({ ...input, whenBusy: "followUp" }, ctx);
+    }
     this.db.setTaskSubmission(task.id, String(submission.id));
     this.#track(task.id, submission);
     const after = this.db.task(task.root_task_id);

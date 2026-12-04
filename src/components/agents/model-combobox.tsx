@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Combobox,
@@ -7,8 +8,29 @@ import {
   ComboboxItem,
   ComboboxList,
   ComboboxTrigger,
+  useComboboxContext,
 } from "@/components/motion/combobox";
+import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { cn } from "@/lib/utils";
+
+function TouchModelSearch({ placeholder }: { placeholder: string }) {
+  const canTouch = useTouchCapable();
+  const context = useComboboxContext("TouchModelSearch");
+  if (!canTouch) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+      <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      <input
+        type="search"
+        value={context.query}
+        onChange={(event) => context.setQuery(event.target.value)}
+        placeholder={placeholder}
+        aria-label="Filter models"
+        className="h-7 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
+      />
+    </div>
+  );
+}
 
 export type ModelComboboxOption = {
   value: string;
@@ -54,7 +76,8 @@ export function ModelCombobox({
         />
       </ComboboxTrigger>
       <ComboboxContent side={side} className="w-[min(22rem,calc(100vw-24px))]">
-        <ComboboxList ariaLabel={ariaLabel}>
+        <TouchModelSearch placeholder={placeholder} />
+        <ComboboxList ariaLabel={ariaLabel} className="min-h-0 flex-1">
           <ComboboxEmpty>
             {options.length ? "No models match that search." : "No models configured. Add one in Settings → Models."}
           </ComboboxEmpty>

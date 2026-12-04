@@ -46,7 +46,7 @@ Usage: piko <command> [options]
 
 Commands:
   serve                 Run the server in the foreground
-  setup                 Configure this VPS: Tailscale HTTPS, env file, systemd
+  setup                 Configure this VPS: Tailscale IP, env file, systemd
   start | stop | restart
                         Control the piko systemd service
   status                Show version, service state, health, and Tailscale URL
@@ -219,9 +219,20 @@ function timeoutSignal(ms) {
   return AbortSignal.timeout(ms);
 }
 
-async function readHealth(port) {
+function isLoopbackHost(host) {
+  const value = String(host ?? "").trim().toLowerCase();
+  return !value || value === "127.0.0.1" || value === "::1" || value === "localhost";
+}
+
+function healthHost(host = "127.0.0.1") {
+  const value = String(host ?? "").trim();
+  if (!value || value === "0.0.0.0" || value === "::") return "127.0.0.1";
+  return value.includes(":") && !value.startsWith("[") ? `[${value}]` : value;
+}
+
+async function readHealth(port, host = "127.0.0.1") {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: timeoutSignal(2_000) });
+    const response = await fetch(`http://${healthHost(host)}:${port}/api/health`, { signal: timeoutSignal(2_000) });
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -229,10 +240,10 @@ async function readHealth(port) {
   }
 }
 
-async function waitForHealth(port, seconds) {
+async function waitForHealth(port, seconds, host = "127.0.0.1") {
   const deadline = Date.now() + seconds * 1_000;
   while (Date.now() < deadline) {
-    const health = await readHealth(port);
+    const health = await readHealth(port, host);
     if (health) return health;
     await new Promise((done) => setTimeout(done, 500));
   }
@@ -248,6 +259,21 @@ function tailscaleStatus() {
   } catch {
     return null;
   }
+}
+
+function tailscaleIpv4(status = tailscaleStatus()) {
+  const candidates = Array.isArray(status?.Self?.TailscaleIPs) ? status.Self.TailscaleIPs : [];
+  for (const ip of candidates) {
+    const trimmed = String(ip ?? "").trim();
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(trimmed)) return trimmed;
+  }
+  if (!commandPath("tailscale")) return null;
+  const cli = capture("tailscale", ["ip", "-4"]);
+  const fallback = cli.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => /^\d+\.\d+\.\d+\.\d+$/.test(line));
+  return fallback || null;
 }
 
 function serveStatus() {
@@ -747,7 +773,7 @@ async function cmdServe(flags) {
 
 async function cmdSetup(flags) {
   console.log(`\n${bold("PiKo VPS setup")} ${dim(`v${VERSION}`)}`);
-  note("Private HTTPS through Tailscale. PiKo binds 127.0.0.1 and opens no public port.");
+  note("Private Tailnet access through Tailscale. PiKo binds directly to your VPS Tailscale IP.");
 
   heading("1/6 Prerequisites");
   if (!versionAtLeast(process.versions.node, MIN_NODE)) {
@@ -794,41 +820,61 @@ async function cmdSetup(flags) {
     status = tailscaleStatus();
   }
   if (!status || status.BackendState !== "Running") die("Tailscale is still not connected.");
-  const dnsName = String(status.Self?.DNSName ?? "").replace(/\.$/, "");
-  if (!dnsName) die("Tailscale reports no MagicDNS name. Enable MagicDNS in the admin console.");
-  ok(`Tailnet node ${dnsName}`);
+  const tailscaleIp = tailscaleIpv4(status);
+  if (!tailscaleIp) die("Tailscale reports no IPv4 address. Check `tailscale status` and ensure this node is connected.");
+  ok(`Tailscale IPv4 ${tailscaleIp}`);
 
-  const certDomains = Array.isArray(status.CertDomains) ? status.CertDomains : [];
-  const certsReady = certDomains.includes(dnsName);
   if (serveTargetsPort(ctx.port)) {
-    ok(`tailscale serve already proxies https://${dnsName} to 127.0.0.1:${ctx.port}`);
-  } else if (run("tailscale", ["serve", "--bg", String(ctx.port)]) === 0) {
-    ok(`tailscale serve -> https://${dnsName} (127.0.0.1:${ctx.port})`);
-  } else {
-    warn("tailscale serve did not apply. Inspect existing routes with: tailscale serve status");
+    if (run("tailscale", ["serve", "--https=443", "off"]) === 0) {
+      ok("Cleared legacy Tailscale Serve route on :443");
+    } else {
+      warn("Could not clear legacy Tailscale Serve route. Inspect: tailscale serve status");
+    }
   }
-  if (certsReady) {
-    ok("HTTPS certificates enabled for this tailnet");
-  } else {
-    warn("HTTPS certificates are not enabled for this tailnet yet.");
-    info(`Open ${cyan("https://login.tailscale.com/admin/dns")}, enable MagicDNS and HTTPS Certificates, then re-run \`piko setup\`.`);
-  }
+
+  const targetHost = String(flags.host ?? tailscaleIp).trim() || tailscaleIp;
+  const loopbackTarget = isLoopbackHost(targetHost);
 
   heading("4/6 Configuration");
   const prompter = new Prompter();
   try {
     info(`Env file: ${ctx.envFile}`);
+    info(`Host bind: ${targetHost}:${ctx.port}`);
     const existing = existsSync(ctx.envFile) ? readEnvFile(ctx.envFile) : {};
-    const passwordLabel = existing.APP_PASSWORD
-      ? 'APP_PASSWORD (blank keeps current, "none" disables)'
-      : "APP_PASSWORD (optional; blank disables the login screen)";
-    const enteredPassword = await prompter.askSecret(passwordLabel);
-    let password = enteredPassword;
-    if (enteredPassword.toLowerCase() === "none") password = "";
-    else if (!enteredPassword) password = existing.APP_PASSWORD ?? "";
-    if (password) ok("Password login enabled");
-    else {
-      note("No password: access relies on the Tailnet only.");
+    let password = "";
+    if (!loopbackTarget) {
+      while (!password) {
+        const passwordLabel = existing.APP_PASSWORD
+          ? "APP_PASSWORD (required for Tailscale IP access; blank keeps current)"
+          : "APP_PASSWORD (required for Tailscale IP access)";
+        const enteredPassword = await prompter.askSecret(passwordLabel);
+        if (!enteredPassword) {
+          if (existing.APP_PASSWORD) {
+            password = existing.APP_PASSWORD;
+            break;
+          }
+          warn("APP_PASSWORD is required when PiKo binds to your Tailscale IP.");
+          continue;
+        }
+        if (enteredPassword.toLowerCase() === "none") {
+          warn("Password login cannot be disabled when PiKo binds to a non-loopback address.");
+          continue;
+        }
+        password = enteredPassword;
+      }
+      ok("Password login enabled");
+    } else {
+      const passwordLabel = existing.APP_PASSWORD
+        ? 'APP_PASSWORD (blank keeps current, "none" disables)'
+        : "APP_PASSWORD (optional; blank disables the login screen)";
+      const enteredPassword = await prompter.askSecret(passwordLabel);
+      password = enteredPassword;
+      if (enteredPassword.toLowerCase() === "none") password = "";
+      else if (!enteredPassword) password = existing.APP_PASSWORD ?? "";
+      if (password) ok("Password login enabled");
+      else {
+        note("No password: access relies on local loopback only.");
+      }
     }
 
     let encryptionSecret = existing.KEY_ENCRYPTION_SECRET ?? "";
@@ -868,7 +914,7 @@ async function cmdSetup(flags) {
 
     const values = {
       ...existing,
-      HOST: "127.0.0.1",
+      HOST: targetHost,
       PORT: String(ctx.port),
       APP_PASSWORD: password || undefined,
       KEY_ENCRYPTION_SECRET: encryptionSecret || undefined,
@@ -887,6 +933,7 @@ async function cmdSetup(flags) {
       : PKG_ROOT;
     writeFileSync(unitPath(), buildUnit({ nodePath, serviceRoot, dataDir: ctx.dataDir, envFile: ctx.envFile }));
     ok(`Wrote ${unitPath()}`);
+    if (writeSudoersUpdateRule()) ok("Configured /etc/sudoers.d/piko-update for in-app updates");
     if (systemctl(["daemon-reload"]) !== 0) die("systemctl daemon-reload failed.");
     if (systemctl(["enable", SERVICE_NAME]) !== 0) die("systemctl enable piko.service failed.");
     // Restart, not start: a re-run must reload the new unit file and .env.
@@ -896,22 +943,21 @@ async function cmdSetup(flags) {
       die("piko.service failed to start.");
     }
     ok("piko.service enabled and started");
-    const health = await waitForHealth(ctx.port, HEALTH_TIMEOUT_MS / 1_000);
+    const health = await waitForHealth(ctx.port, HEALTH_TIMEOUT_MS / 1_000, targetHost);
     if (!health) {
       const journal = capture("journalctl", ["-u", SERVICE_NAME, "-n", "40", "--no-pager"]);
       if (journal.stdout) console.error(journal.stdout);
-      die(`Health check failed on http://127.0.0.1:${ctx.port}/api/health. See: journalctl -u piko -n 50`);
+      die(`Health check failed on http://${healthHost(targetHost)}:${ctx.port}/api/health. See: journalctl -u piko -n 50`);
     }
-    ok(`Health check passed on 127.0.0.1:${ctx.port}`);
+    ok(`Health check passed on ${healthHost(targetHost)}:${ctx.port}`);
 
-    const url = `https://${dnsName}`;
+    const url = `http://${healthHost(targetHost)}:${ctx.port}`;
     console.log(`\n${bold("PiKo is running")}\n`);
     console.log(`  URL        ${cyan(url)}   ${dim("(Tailnet only)")}`);
-    console.log(`  Local      http://127.0.0.1:${ctx.port}`);
+    console.log(`  Bind       ${targetHost}:${ctx.port}`);
     console.log(`  Data       ${ctx.dataDir}`);
     console.log(`  Service    ${SERVICE_NAME}.service (user piko)`);
-    console.log(`  Login      ${password ? "password required" : "Tailnet identity only"}`);
-    console.log(`  HTTPS      ${certsReady ? "ready" : "enable HTTPS Certificates in the Tailscale admin console"}`);
+    console.log(`  Login      ${password ? "password required" : "local loopback only"}`);
     console.log(`\n${bold("Daily commands")}`);
     console.log("  piko status    service, health, and URL");
     console.log("  piko logs      follow the journal");
@@ -921,6 +967,41 @@ async function cmdSetup(flags) {
   } finally {
     prompter.close();
   }
+}
+
+function writeSudoersUpdateRule() {
+  const dir = "/etc/sudoers.d";
+  if (!existsSync(dir)) return false;
+  const target = `${dir}/piko-update`;
+  const tmp = `${target}.tmp-${process.pid}`;
+  const content = [
+    "# Managed by piko setup / update for one-click updates from the PiKo web UI.",
+    `piko ALL=(root) NOPASSWD: ${CLI_PATH} update, ${CLI_PATH} update --apply`,
+    "",
+  ].join("\n");
+  try {
+    writeFileSync(tmp, content, { mode: 0o440 });
+    chmodSync(tmp, 0o440);
+    if (commandPath("visudo")) {
+      const check = capture("visudo", ["-cf", tmp]);
+      if (check.status !== 0) {
+        rmSync(tmp, { force: true });
+        warn(`Skipped sudoers rule: ${check.stderr || "visudo check failed"}`);
+        return false;
+      }
+    }
+    renameSync(tmp, target);
+    chmodSync(target, 0o440);
+    return true;
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    warn(`Could not write ${target}: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+function removeSudoersUpdateRule() {
+  rmSync("/etc/sudoers.d/piko-update", { force: true });
 }
 
 function buildUnit({ nodePath, serviceRoot, dataDir, envFile }) {
@@ -975,21 +1056,25 @@ async function cmdStatus(flags) {
     info(`Service     ${active} (${enabled})`);
   }
 
-  const health = await readHealth(ctx.port);
+  const checkHost = healthHost(ctx.host);
+  const health = await readHealth(ctx.port, ctx.host);
   if (health) info(`Health      ok, authMode=${health.authMode}`);
-  else warn(`Health      no response on http://127.0.0.1:${ctx.port}/api/health`);
+  else warn(`Health      no response on http://${checkHost}:${ctx.port}/api/health`);
 
   const status = tailscaleStatus();
-  const dnsName = String(status?.Self?.DNSName ?? "").replace(/\.$/, "");
+  const tailscaleIp = tailscaleIpv4(status);
   if (!commandPath("tailscale")) {
     note("Tailscale   not installed");
   } else if (status?.BackendState !== "Running") {
     warn(`Tailscale   ${status?.BackendState ?? "unavailable"}`);
   } else {
-    const serve = capture("tailscale", ["serve", "status"]);
-    const url = /https:\/\/[^\s]+/.exec(serve.stdout)?.[0] ?? (dnsName ? `https://${dnsName}` : "");
-    info(`Tailscale   Running`);
-    info(`URL         ${url || "no serve route"}`);
+    info(`Tailscale   Running${tailscaleIp ? ` (${tailscaleIp})` : ""}`);
+    if (!isLoopbackHost(ctx.host)) {
+      const shownHost = ctx.host === "0.0.0.0" || ctx.host === "::" ? (tailscaleIp ?? "127.0.0.1") : ctx.host;
+      info(`URL         http://${healthHost(shownHost)}:${ctx.port}`);
+    } else {
+      warn(`URL         bound to ${ctx.host}:${ctx.port}; run \`sudo piko setup\` to bind Tailscale IP`);
+    }
   }
 }
 
@@ -1046,19 +1131,33 @@ async function cmdDoctor(flags) {
     else results.push({ state: "warn", text: `piko.service is ${active}` });
   }
 
-  const health = await readHealth(ctx.port);
-  if (health) results.push({ state: "pass", text: `health ok on 127.0.0.1:${ctx.port} (authMode=${health.authMode})` });
-  else if (unitInstalled) results.push({ state: "fail", text: `no health response on 127.0.0.1:${ctx.port}` });
-  else results.push({ state: "warn", text: `no health response on 127.0.0.1:${ctx.port} (service not installed)` });
+  const checkHost = healthHost(ctx.host);
+  const health = await readHealth(ctx.port, ctx.host);
+  if (health) results.push({ state: "pass", text: `health ok on ${checkHost}:${ctx.port} (authMode=${health.authMode})` });
+  else if (unitInstalled) results.push({ state: "fail", text: `no health response on ${checkHost}:${ctx.port}` });
+  else results.push({ state: "warn", text: `no health response on ${checkHost}:${ctx.port} (service not installed)` });
 
   if (!commandPath("tailscale")) {
     results.push({ state: "skip", text: "Tailscale is not installed" });
   } else {
     const status = tailscaleStatus();
     if (status?.BackendState === "Running") {
-      results.push({ state: "pass", text: `Tailscale connected (${String(status.Self?.DNSName ?? "").replace(/\.$/, "")})` });
-      if (serveTargetsPort(ctx.port)) results.push({ state: "pass", text: `tailscale serve forwards to 127.0.0.1:${ctx.port}` });
-      else results.push({ state: "warn", text: `tailscale serve does not target 127.0.0.1:${ctx.port}` });
+      const tailscaleIp = tailscaleIpv4(status);
+      if (tailscaleIp) {
+        results.push({ state: "pass", text: `Tailscale connected (${tailscaleIp})` });
+        if (ctx.host === tailscaleIp) {
+          results.push({ state: "pass", text: `HOST binds Tailscale IP (${tailscaleIp}:${ctx.port})` });
+        } else if (isLoopbackHost(ctx.host)) {
+          results.push({ state: "warn", text: `HOST is ${ctx.host}; run \`sudo piko setup\` to bind Tailscale IP ${tailscaleIp}` });
+        } else {
+          results.push({ state: "pass", text: `HOST binds ${ctx.host}:${ctx.port} (Tailscale IP ${tailscaleIp})` });
+        }
+      } else {
+        results.push({ state: "fail", text: "Tailscale is running but has no IPv4 address" });
+      }
+      if (serveTargetsPort(ctx.port)) {
+        results.push({ state: "warn", text: `Legacy tailscale serve route targets port ${ctx.port}; run \`sudo piko setup\` to clear it` });
+      }
     } else {
       results.push({ state: "warn", text: `Tailscale state: ${status?.BackendState ?? "unavailable"}` });
     }
@@ -1083,9 +1182,40 @@ async function cmdDoctor(flags) {
 async function cmdUpdate(flags) {
   if (!isRoot()) die("piko update needs root. Run: sudo piko update");
   const ctx = contextFromFlags(flags);
-  const token = (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "").trim() || null;
+  if (flags.apply && !process.env.PIKO_DETACHED_UPDATE && existsSync("/run/systemd/system")) {
+    const systemdRun = commandPath("systemd-run");
+    if (systemdRun) {
+      const unit = `piko-update-${Date.now()}`;
+      const args = [
+        "--quiet",
+        "--collect",
+        "--unit",
+        unit,
+        "-E",
+        "PIKO_DETACHED_UPDATE=1",
+        CLI_PATH,
+        "update",
+        "--apply",
+        "--data-dir",
+        ctx.dataDir,
+        "--env-file",
+        ctx.envFile,
+        "--install-dir",
+        ctx.installRoot,
+        "--port",
+        String(ctx.port),
+      ];
+      if (run(systemdRun, args) === 0) {
+        ok(`Started background update unit ${unit}`);
+        return;
+      }
+    }
+  }
+  const token = (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? ctx.installed.GITHUB_TOKEN ?? ctx.installed.GH_TOKEN ?? "").trim() || null;
   const repo = (flags.repo ?? process.env.PIKO_REPO ?? ctx.installed.PIKO_REPO ?? DEFAULT_REPO).trim();
   if (!flags.tarball && !repo) die("No repository configured. Pass --repo owner/repo or set PIKO_REPO.");
+
+  if (!flags.apply && existsSync(unitPath())) writeSudoersUpdateRule();
 
   heading("PiKo update");
   const tmp = mkdtempSync(join(tmpdir(), "piko-update-"));
@@ -1141,22 +1271,29 @@ async function cmdUpdate(flags) {
     swapSymlink(current, target);
     ok(`current -> ${target}`);
 
-    const restartOk = systemctl(["restart", SERVICE_NAME]) === 0;
-    const health = restartOk ? await waitForHealth(ctx.port, 20) : null;
+    const useNoBlock = Boolean(flags.apply && !process.env.PIKO_DETACHED_UPDATE);
+    const restartOk = systemctl(useNoBlock ? ["--no-block", "restart", SERVICE_NAME] : ["restart", SERVICE_NAME]) === 0;
+    const health = useNoBlock ? (restartOk ? { ok: true } : null) : (restartOk ? await waitForHealth(ctx.port, 20, ctx.host) : null);
     if (!health) {
       fail(restartOk ? "Health check failed after the update." : "piko.service did not restart.");
       if (previous) {
         info("Rolling back...");
         swapSymlink(current, previous);
         systemctl(["restart", SERVICE_NAME]);
-        const restored = await waitForHealth(ctx.port, 15);
+        const restored = await waitForHealth(ctx.port, 15, ctx.host);
         if (restored) ok(`Rolled back to ${previous}`);
         else fail("Rollback also failed; inspect: journalctl -u piko -n 100");
       }
       die("Update failed.");
     }
-    ok(`piko.service healthy on http://127.0.0.1:${ctx.port}`);
+    ok(`piko.service healthy on http://${healthHost(ctx.host)}:${ctx.port}`);
     info(`DATA_DIR untouched: ${ctx.dataDir}`);
+    if (isLoopbackHost(ctx.host)) {
+      const tailscaleIp = tailscaleIpv4();
+      if (tailscaleIp) {
+        note(`HOST is still ${ctx.host}. Run \`sudo piko setup\` to switch to direct Tailscale IP (http://${tailscaleIp}:${ctx.port}).`);
+      }
+    }
     console.log(`\n${bold(`PiKo updated to ${installedVersion}`)}\n`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -1201,6 +1338,7 @@ async function cmdUninstall(flags) {
     else warn("Could not clear the Tailscale Serve route. Inspect: tailscale serve status");
   }
 
+  removeSudoersUpdateRule();
   rmSync(ctx.installRoot, { recursive: true, force: true });
   ok(`Removed ${ctx.installRoot}`);
   if (existsSync(CLI_PATH)) {

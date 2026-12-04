@@ -62,7 +62,7 @@ MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1017
 
 ## VPS quick setup (Tailscale)
 
-Install PiKo on a Debian or Ubuntu VPS from a prebuilt release. Nothing is cloned or built on the server. PiKo binds `127.0.0.1`, and `tailscale serve` publishes it as private HTTPS on your tailnet. No public port is opened. The full operational guide is [docs/vps-setup.md](docs/vps-setup.md).
+Install PiKo on a Debian or Ubuntu VPS from a prebuilt release. Nothing is cloned or built on the server. PiKo binds directly to the VPS Tailscale IPv4 address (for example `http://<tailscale-ip>:8787`), so it works even with Cloudflare/custom browser DoH enabled, and no public port is opened. The full operational guide is [docs/vps-setup.md](docs/vps-setup.md).
 
 ### Private repository (current)
 
@@ -115,8 +115,8 @@ curl -fsSL https://raw.githubusercontent.com/K4nes/PiKo/main/scripts/install.sh 
 
 1. Debian packages, Node.js 24 LTS when needed, `bubblewrap`, and Tailscale.
 2. A `piko` system user and `/var/lib/piko` owned by it.
-3. Private HTTPS with `tailscale serve`. Setup connects Tailscale, prints the MagicDNS URL, and explains how to enable HTTPS certificates when the tailnet has none.
-4. `/var/lib/piko/.env` (mode 0600): `HOST=127.0.0.1`, `PORT=8787`, an optional `APP_PASSWORD`, a stable encryption secret, and an optional first model provider. Setup offers OpenRouter or a custom OpenAI-compatible endpoint, fetches `<base URL>/models`, and records the chosen default model. Re-running setup asks whether to keep that provider, so it stays reconfigurable.
+3. Direct Tailscale IP access. Setup connects Tailscale, reads the VPS Tailscale IPv4 dynamically, clears any legacy `tailscale serve` route on `:443`, and prints `http://<tailscale-ip>:8787`.
+4. `/var/lib/piko/.env` (mode 0600): `HOST=<tailscale-ip>`, `PORT=8787`, a required `APP_PASSWORD`, a stable encryption secret, and an optional first model provider. Setup offers OpenRouter or a custom OpenAI-compatible endpoint, fetches `<base URL>/models`, and records the chosen default model. Re-running setup asks whether to keep that provider, so it stays reconfigurable.
 5. `/etc/systemd/system/piko.service`, running as `piko` with `Restart=always`. It never runs as root and does not restrict `bubblewrap` user namespaces.
 
 ### Daily commands

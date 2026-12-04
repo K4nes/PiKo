@@ -7,6 +7,7 @@ export {
 } from "./combobox/content";
 export {
   Combobox,
+  useComboboxContext,
   type ComboboxFilter,
   type ComboboxProps,
 } from "./combobox/context";

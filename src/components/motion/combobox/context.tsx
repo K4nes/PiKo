@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { type DismissReason, useDismiss } from "@/lib/hooks/use-dismiss";
+import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { useMessages } from "@/lib/i18n";
 import { useSound } from "@/lib/sound";
 import { closeSound } from "@/lib/sounds/close";
@@ -132,6 +133,7 @@ export function Combobox({
 }: ComboboxProps) {
   const t = useMessages("combobox", comboboxMessages, labels);
   const reduce = useReducedMotion() ?? false;
+  const canTouch = useTouchCapable();
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -173,12 +175,12 @@ export function Combobox({
         onOpenChange?.(next);
       }
       if (!next) updateQuery("");
-      if (restoreFocus)
+      if (restoreFocus && !canTouch)
         requestAnimationFrame(() =>
           inputRef.current?.focus({ preventScroll: true }),
         );
     },
-    [disabled, onOpenChange, open, openControlled, updateQuery, playOpen, playClose],
+    [disabled, onOpenChange, open, openControlled, updateQuery, playOpen, playClose, canTouch],
   );
 
   const {
@@ -211,12 +213,12 @@ export function Combobox({
   }, [activeValue, select]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || canTouch) return;
     const frame = requestAnimationFrame(() =>
       inputRef.current?.focus({ preventScroll: true }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, canTouch]);
 
   const insideContent = useCallback(
     (target: Element) => Boolean(contentRef.current?.contains(target)),

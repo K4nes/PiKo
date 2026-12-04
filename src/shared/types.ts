@@ -148,9 +148,23 @@ export type AppState = {
   };
 };
 
+export type MessageSubmitMode = "queue" | "steer";
+
+export type UpdateStatus = {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseUrl: string | null;
+  checkedAt: number;
+  canSelfUpdate: boolean;
+  updating: boolean;
+  error: string | null;
+};
+
 export type AuthMode = "dev" | "password";
 
 export type Health = {
   ok: boolean;
   authMode: AuthMode;
+  version?: string;
 };

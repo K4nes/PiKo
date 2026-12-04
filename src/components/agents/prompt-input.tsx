@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/prompt-input
 
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { ArrowUp, CornerDownRight, Plus, Square } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
@@ -29,6 +29,7 @@ import { ModelCombobox } from "@/components/agents/model-combobox";
 import { Tooltip } from "@/components/motion/tooltip";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "@/lib/ease";
 import { useRowCursor } from "@/lib/hooks/use-row-cursor";
+import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { useMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,8 @@ export const promptInputMessages = {
   addToPrompt: "Add to prompt",
   chooseModel: "Choose model",
   send: "Send prompt",
+  queue: "Queue next",
+  steer: "Steer current run",
   stop: "Stop generating",
   commands: "Commands",
 };
@@ -118,7 +121,9 @@ export interface PromptInputProps extends Omit<
   onCommand?: (command: string) => void;
   /** Called with the trimmed prompt and selected model on Enter or the send button. */
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
-  /** Swaps send for a stop button and blocks new prompts. Default: false */
+  /** Called with the trimmed prompt and selected model when steering an active run. */
+  onSteer?: (value: string, model?: string) => void | Promise<void>;
+  /** Shows active work / stop control while still allowing queue or steer submissions. Default: false */
   loading?: boolean;
   /** Called when the stop button is pressed while loading. */
   onStop?: () => void;
@@ -147,6 +152,7 @@ export function PromptInput({
   commands = NO_COMMANDS,
   onCommand,
   onSubmit,
+  onSteer,
   loading = false,
   onStop,
   minRows = 2,
@@ -162,6 +168,7 @@ export function PromptInput({
 }: PromptInputProps) {
   const t = useMessages("promptInput", promptInputMessages, labels);
   const reduce = useReducedMotion() ?? false;
+  const canTouch = useTouchCapable();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [internalModel, setInternalModel] = useState(
@@ -170,7 +177,8 @@ export function PromptInput({
   const [actionsOpen, setActionsOpen] = useState(false);
   const currentValue = value ?? internalValue;
   const currentModelValue = model ?? internalModel;
-  const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading;
+  const hasText = Boolean(currentValue.trim());
+  const canSubmit = hasText && !disabled;
 
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
@@ -252,11 +260,20 @@ export function PromptInput({
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = currentValue.trim();
-    if (!prompt || disabled || loading) return;
+    if (!prompt || disabled) return;
 
     onSubmit?.(prompt, currentModelValue);
     if (value === undefined) setInternalValue("");
-    textareaRef.current?.focus({ preventScroll: true });
+    if (!canTouch) textareaRef.current?.focus({ preventScroll: true });
+  };
+
+  const steer = () => {
+    const prompt = currentValue.trim();
+    if (!prompt || disabled || !onSteer) return;
+
+    onSteer(prompt, currentModelValue);
+    if (value === undefined) setInternalValue("");
+    if (!canTouch) textareaRef.current?.focus({ preventScroll: true });
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -285,6 +302,9 @@ export function PromptInput({
       event.shiftKey ||
       event.nativeEvent.isComposing
     ) {
+      return;
+    }
+    if (canTouch && !event.ctrlKey && !event.metaKey) {
       return;
     }
     event.preventDefault();
@@ -406,7 +426,7 @@ export function PromptInput({
         className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
       />
 
-      <div className="mt-1 flex min-h-8 items-center gap-1">
+      <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1">
         {actions.length ? (
           // The library menu: arrow keys and typeahead, a highlight that
           // glides between rows, and no animation when the keyboard opens it.
@@ -415,7 +435,7 @@ export function PromptInput({
               <AddButton
                 open={actionsOpen}
                 reduce={reduce}
-                disabled={disabled || loading}
+                disabled={disabled}
                 aria-label={t("addToPrompt")}
               />
             </Tooltip>
@@ -467,72 +487,86 @@ export function PromptInput({
           />
         ) : null}
 
-        <span className="relative ml-auto flex">
-          <Tooltip content={loading ? t("stop") : t("send")} side="top">
-          <Button
-            type={loading ? "button" : "submit"}
-            size="icon"
-            disabled={loading ? !onStop : !canSubmit}
-            aria-label={loading ? t("stop") : t("send")}
-            onClick={loading ? onStop : undefined}
-            className={cn(
-              "size-8 rounded-full",
-              // Nothing to send: a quiet gray chip, not a dimmed primary. It
-              // lights up the moment there is a prompt.
-              !loading && !canSubmit && "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
-            )}
-          >
-            <AnimatePresence initial={false} mode="popLayout">
-              <motion.span
-                key={loading ? "stop" : "send"}
-                // A little blur melts the arrow into the square, so the swap
-                // reads as one icon changing rather than two crossing.
-                initial={reduce ? { opacity: 1 } : { opacity: 0, y: 3, scale: 0.8, filter: "blur(2px)" }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.8, filter: "blur(2px)" }}
-                transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                className="grid place-items-center"
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {loading && canSubmit && onSteer ? (
+            <Tooltip content={t("steer")} side="top">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={t("steer")}
+                onClick={steer}
+                className="h-8 gap-1 rounded-full border-border px-2.5 text-[11px] font-medium"
               >
-                {loading ? (
-                  <Square className="size-3 fill-current" />
-                ) : (
-                  <ArrowUp className="size-4" />
+                <CornerDownRight className="size-3" />
+                <span>Steer</span>
+              </Button>
+            </Tooltip>
+          ) : null}
+          {!loading || canSubmit ? (
+            <Tooltip content={loading ? t("queue") : t("send")} side="top">
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!canSubmit}
+                aria-label={t("send")}
+                className={cn(
+                  "size-8 rounded-full",
+                  !canSubmit && "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
                 )}
-              </motion.span>
-            </AnimatePresence>
-          </Button>
-          </Tooltip>
-          {/* While the agent works, a thin arc circles the stop button. */}
-          <AnimatePresence>
-            {loading ? (
-              <motion.svg
-                key="working"
-                aria-hidden="true"
-                viewBox="0 0 40 40"
-                initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
-                animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
-                exit={{ opacity: 0, transition: { duration: 0.15, ease: EASE_OUT } }}
-                transition={{
-                  opacity: { duration: 0.2, ease: EASE_OUT },
-                  scale: { duration: 0.2, ease: EASE_OUT },
-                  rotate: { duration: 1, ease: "linear", repeat: Number.POSITIVE_INFINITY },
-                }}
-                className="pointer-events-none absolute -inset-1 size-10 text-primary"
               >
-                <circle cx="20" cy="20" r="19" fill="none" stroke="currentColor" strokeOpacity={0.15} strokeWidth="1.5" />
-                <circle
-                  cx="20"
-                  cy="20"
-                  r="19"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeDasharray="30 90"
-                />
-              </motion.svg>
-            ) : null}
-          </AnimatePresence>
+                <ArrowUp className="size-4" />
+              </Button>
+            </Tooltip>
+          ) : null}
+          {loading ? (
+            <span className="relative flex">
+              <Tooltip content={t("stop")} side="top">
+                <Button
+                  type="button"
+                  size="icon"
+                  disabled={!onStop}
+                  aria-label={t("stop")}
+                  onClick={onStop}
+                  className={cn(
+                    "size-8 rounded-full",
+                    canSubmit && "bg-foreground/[0.08] text-foreground hover:bg-foreground/[0.14]",
+                  )}
+                >
+                  <Square className="size-3 fill-current" />
+                </Button>
+              </Tooltip>
+              {/* While the agent works, a thin arc circles the stop button. */}
+              <AnimatePresence>
+                <motion.svg
+                  key="working"
+                  aria-hidden="true"
+                  viewBox="0 0 40 40"
+                  initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
+                  animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
+                  exit={{ opacity: 0, transition: { duration: 0.15, ease: EASE_OUT } }}
+                  transition={{
+                    opacity: { duration: 0.2, ease: EASE_OUT },
+                    scale: { duration: 0.2, ease: EASE_OUT },
+                    rotate: { duration: 1, ease: "linear", repeat: Number.POSITIVE_INFINITY },
+                  }}
+                  className="pointer-events-none absolute -inset-1 size-10 text-primary"
+                >
+                  <circle cx="20" cy="20" r="19" fill="none" stroke="currentColor" strokeOpacity={0.15} strokeWidth="1.5" />
+                  <circle
+                    cx="20"
+                    cy="20"
+                    r="19"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeDasharray="30 90"
+                  />
+                </motion.svg>
+              </AnimatePresence>
+            </span>
+          ) : null}
         </span>
       </div>
     </form>

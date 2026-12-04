@@ -76,10 +76,15 @@ export function usePopoverPortalPosition<
 
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
     };
   }, [active, contentRef, triggerRef, update]);
 

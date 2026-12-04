@@ -35,6 +35,6 @@ export function modelCapabilities(id: string, raw?: unknown): {
   const levels = EFFORT_LEVELS.filter((level) => tokens.has(level));
   return {
     reasoning: true,
-    efforts: levels.length ? levels : ["off", "low", "medium", "high"],
+    efforts: levels.length ? levels : EFFORT_LEVELS,
   };
 }

@@ -14,12 +14,24 @@ import {
 import { type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Agent, AppState, Entry, ReasoningLevel, Task } from "../shared/types";
-import { getState, sendMessage, signOut, stopChain, Unauthorized, applyAppearance, updateAgent } from "./api";
+import type { Agent, AppState, Entry, MessageSubmitMode, ReasoningLevel, Task } from "../shared/types";
+import {
+  applyAppearance,
+  getState,
+  isAbortError,
+  NetworkError,
+  readableErrorMessage,
+  sendMessage,
+  signOut,
+  stopChain,
+  Unauthorized,
+  updateAgent,
+} from "./api";
 import { AgentFace } from "./AgentFace";
 import { BotSettings } from "./BotSettings";
 import { NewAgent } from "./NewAgent";
 import { providerLabel } from "./providerLabel";
+import { UpdateToast, useUpdateMonitor } from "./UpdateToast";
 import { Button } from "@/components/motion/button";
 import {
   DropdownMenu,
@@ -704,18 +716,8 @@ function AgentsSheet({
       </div>
       <div className="space-y-2 border-t border-border p-3">
         <Button
-          className="w-full justify-center gap-1.5"
-          onClick={() => {
-            onOpenChange(false);
-            window.location.assign("/settings");
-          }}
-        >
-          <SettingsIcon aria-hidden="true" className="size-3.5" />
-          Settings
-        </Button>
-        <Button
           variant="outline"
-          className="w-full justify-center gap-1.5"
+          className="piko-card h-9 w-full justify-center gap-1.5 rounded-2xl border-border bg-card text-xs font-semibold hover:bg-card/80"
           onClick={() => {
             onOpenChange(false);
             onNew();
@@ -723,16 +725,13 @@ function AgentsSheet({
         >
           <Plus aria-hidden="true" className="size-3.5" /> New agent
         </Button>
-        <div className="flex items-center gap-2 px-1 pt-1">
-          <UserAvatar name={state.user.name} size={28} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs font-medium text-foreground">{state.user.name}</span>
-            <span className="block truncate text-[11px] text-muted-foreground">{state.user.email}</span>
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => void signOut()}>
-            Sign out
-          </Button>
-        </div>
+        <AccountMenu
+          user={state.user}
+          onSettings={() => {
+            onOpenChange(false);
+            window.location.assign("/settings");
+          }}
+        />
       </div>
     </Drawer>
   );
@@ -755,20 +754,33 @@ export default function Workspace() {
   const activeRef = useRef<string | null>(null);
   const lastAssistantRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLElement | null>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const pollFailuresRef = useRef(0);
   const wide = useMediaQuery("(min-width: 900px)");
+  const updateController = useUpdateMonitor();
 
-  const load = useCallback(async (agentId?: string | null) => {
+  const load = useCallback(async (agentId?: string | null, options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
+    if (silent && typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (silent && typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     const previousActive = activeRef.current;
     try {
-      let next = await getState(agentId ?? activeAgentFromStorage() ?? undefined);
+      let next = await getState(agentId ?? activeAgentFromStorage() ?? undefined, { signal: controller.signal });
       if (!agentId && next.settings.general.startPage === "settings") {
         window.location.assign("/settings");
         return;
       }
       if (!agentId && next.settings.general.startPage === "lead") {
         const lead = next.agents.find((agent) => agent.lead);
-        if (lead) next = await getState(lead.id);
+        if (lead) next = await getState(lead.id, { signal: controller.signal });
       }
+      if (controller.signal.aborted) return;
+      pollFailuresRef.current = 0;
       setState(next);
       setActiveId(next.activeAgentId);
       activeRef.current = next.activeAgentId;
@@ -792,11 +804,16 @@ export default function Workspace() {
       if (!working) setSending(false);
       setError(null);
     } catch (caught) {
+      if (isAbortError(caught) || controller.signal.aborted) return;
       if (caught instanceof Unauthorized) {
         window.location.assign("/login");
         return;
       }
-      setError(caught instanceof Error ? caught.message : "The workspace could not load.");
+      if (silent && caught instanceof NetworkError) {
+        pollFailuresRef.current += 1;
+        if (pollFailuresRef.current < 2) return;
+      }
+      setError(readableErrorMessage(caught, "The workspace could not load."));
     }
   }, []);
 
@@ -854,11 +871,12 @@ export default function Workspace() {
         });
         return;
       }
-      if (event.type === "change") void load(activeRef.current);
+      if (event.type === "change") void load(activeRef.current, { silent: true });
     };
     events.onopen = () => {
       setLiveText("");
       setLiveActivity([]);
+      pollFailuresRef.current = 0;
     };
     events.onerror = () => {
       // EventSource reconnects; the polling fallback keeps the thread current.
@@ -867,8 +885,18 @@ export default function Workspace() {
   }, [load]);
 
   useEffect(() => {
-    const timer = setInterval(() => void load(activeRef.current), 4000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => void load(activeRef.current, { silent: true }), 4000);
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load(activeRef.current, { silent: true });
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      loadAbortRef.current?.abort();
+    };
   }, [load]);
 
   const activeAgent = state?.agents.find((agent) => agent.id === activeId) ?? state?.agents[0];
@@ -876,9 +904,11 @@ export default function Workspace() {
   const elapsed = useElapsed(Boolean(activeAgent?.state === "working" || activeAgent?.state === "queued"));
   const working = activeAgent?.state === "working" || activeAgent?.state === "queued";
   const blocks = useMemo(() => (state ? chatBlocks(state.entries) : []), [state]);
-  const activeTask = state?.tasks.find(
+  const activeAgentTasks = (state?.tasks ?? []).filter(
     (task) => task.recipientAgentId === activeAgent?.id && (task.status === "running" || task.status === "queued"),
   );
+  const queuedMessages = activeAgentTasks.filter((task) => !task.callerAgentId && task.status === "queued");
+  const activeTask = activeAgentTasks.find((task) => task.status === "running") ?? activeAgentTasks[0];
   const effectiveModel = activeAgent?.modelProvider && activeAgent.modelId
     ? `${activeAgent.modelProvider}|${activeAgent.modelId}`
     : state?.settings.models.defaultProvider && state.settings.models.defaultModel
@@ -964,19 +994,22 @@ export default function Workspace() {
     void load(id);
   }
 
-  async function send(text: string) {
-    if (!activeAgent || !text || busy) return;
-    setLiveText("");
-    setLiveActivity([]);
+  async function send(text: string, mode: MessageSubmitMode = "queue") {
+    if (!activeAgent || !text) return;
+    if (!working) {
+      setLiveText("");
+      setLiveActivity([]);
+    }
     setDraft("");
     setSending(true);
     setError(null);
     try {
-      await sendMessage(activeAgent.id, text);
+      await sendMessage(activeAgent.id, text, mode);
       await load(activeAgent.id);
     } catch (caught) {
+      setError(readableErrorMessage(caught, "The message could not be sent."));
+    } finally {
       setSending(false);
-      setError(caught instanceof Error ? caught.message : "The message could not be sent.");
     }
   }
 
@@ -1032,38 +1065,35 @@ export default function Workspace() {
 
   return (
     <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-background text-foreground" data-testid="app-shell">
-      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border bg-card/80 px-3 backdrop-blur-sm md:hidden">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card/80 px-3 backdrop-blur-sm md:hidden">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
             <Menu className="size-4" />
           </Button>
           <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">π</span>
           <span className="truncate text-sm font-semibold">{brandName}</span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {!activeAgent.lead ? (
+              <>
+                <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                <span className="truncate text-xs font-medium text-muted-foreground">{activeAgent.name}</span>
+              </>
+            ) : null}
+            <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent-foreground">
+              {activeAgent.lead ? "Lead" : "Agent"}
+            </span>
+          </div>
         </div>
-        <div className="ml-1 flex min-w-0 items-center gap-1.5">
-          {!activeAgent.lead ? (
-            <>
-              <span className="size-1.5 shrink-0 rounded-full bg-success" />
-              <span className="truncate text-xs font-medium text-muted-foreground">{activeAgent.name}</span>
-            </>
-          ) : null}
-          <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent-foreground">
-            {activeAgent.lead ? "Lead" : "Agent"}
-          </span>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center">
           <Button
             variant="ghost"
             size="icon"
-            aria-label="PiKo settings"
-            onClick={() => window.location.assign("/settings")}
+            className="size-8"
+            aria-label="Bot settings"
+            onClick={() => setBotSettingsOpen(true)}
           >
-            <SettingsIcon className="size-4" />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Bot settings" onClick={() => setBotSettingsOpen(true)}>
             <Bot className="size-4" />
           </Button>
-          <AccountMenu user={state.user} compact onSettings={() => window.location.assign("/settings")} />
         </div>
       </header>
 
@@ -1243,6 +1273,18 @@ export default function Workspace() {
             </MessageScroller>
 
             {error ? <p className="chat-column mb-2 text-sm text-destructive" role="alert">{error}</p> : null}
+            {queuedMessages.length > 0 ? (
+              <div className="chat-column mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+                <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-warning">
+                  {queuedMessages.length} queued
+                </span>
+                {queuedMessages.map((task) => (
+                  <span key={task.id} className="max-w-xs truncate rounded-full border border-border bg-background/70 px-2.5 py-0.5 text-[11px] text-foreground">
+                    {task.instruction}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             <ChainBar state={state} onOpen={selectAgent} onChanged={() => void load(activeRef.current)} />
             <PromptInput
               className="prompt-input chat-column chat-composer"
@@ -1259,14 +1301,20 @@ export default function Workspace() {
                   disabled={Boolean(busy) || !selectedModel?.reasoning}
                 />
               )}
-              onSubmit={(value) => void send(value)}
+              onSubmit={(value) => void send(value, "queue")}
+              onSteer={(value) => void send(value, "steer")}
               loading={Boolean(busy)}
               onStop={() => {
-                if (activeTask) void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
+                if (activeAgentTasks.length > 0) {
+                  void Promise.all(activeAgentTasks.map((task) => stopChain(task.rootTaskId)))
+                    .then(() => void load(activeRef.current));
+                } else if (activeTask) {
+                  void stopChain(activeTask.rootTaskId).then(() => void load(activeRef.current));
+                }
               }}
               aria-label={`Message ${activeAgent.name}`}
               placeholder={`Message ${activeAgent.name}`}
-              labels={{ send: "Send message", chooseModel: "Model" }}
+              labels={{ send: "Send message", queue: "Queue next", steer: "Steer now", chooseModel: "Model" }}
               minRows={1}
               maxRows={12}
             />
@@ -1300,6 +1348,7 @@ export default function Workspace() {
           void load(lead.id);
         }}
       />
+      <UpdateToast controller={updateController} />
     </div>
   );
 }

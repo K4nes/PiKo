@@ -102,8 +102,21 @@ const LEAD_SKILL: AgentSkill = {
   leadOnly: true,
 };
 
+function detectSystemTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz });
+      return tz;
+    }
+  } catch {
+    // Fall back to UTC if system timezone cannot be resolved.
+  }
+  return "UTC";
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
-  general: { name: "PiKo", timezone: "UTC", startPage: "last", reduceMotion: false },
+  general: { name: "PiKo", timezone: detectSystemTimezone(), startPage: "last", reduceMotion: false },
   appearance: { mode: "dark", family: "pi" },
   models: { defaultProvider: null, defaultModel: null },
 };
@@ -292,15 +305,18 @@ export class AppDatabase {
       now,
     );
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-      this.#run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", key, JSON.stringify(value));
+      const seededValue = key === "general"
+        ? { ...DEFAULT_SETTINGS.general, timezone: detectSystemTimezone() }
+        : value;
+      this.#run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", key, JSON.stringify(seededValue));
     }
     const general = this.#get<{ value: string }>("SELECT value FROM settings WHERE key = ?", "general");
     if (general) {
       const value = parseJson<AppSettings["general"]>(general.value, DEFAULT_SETTINGS.general);
-      if (value.name === "Pi") {
+      if (value.name !== "PiKo" || value.startPage !== "last") {
         this.#run(
           "UPDATE settings SET value = ? WHERE key = ?",
-          JSON.stringify({ ...value, name: "PiKo" }),
+          JSON.stringify({ ...value, name: "PiKo", startPage: "last" }),
           "general",
         );
       }
@@ -330,8 +346,13 @@ export class AppDatabase {
   settings(): AppSettings {
     const rows = this.#all<{ key: string; value: string }>("SELECT key, value FROM settings");
     const map = new Map(rows.map((row) => [row.key, row.value]));
+    const general = parseJson(map.get("general") ?? null, DEFAULT_SETTINGS.general);
+    const systemTz = detectSystemTimezone();
+    const effectiveTz = !this.meta("timezone_customized") && general.timezone === "UTC" && systemTz !== "UTC"
+      ? systemTz
+      : general.timezone;
     return {
-      general: parseJson(map.get("general") ?? null, DEFAULT_SETTINGS.general),
+      general: { ...general, name: "PiKo", timezone: effectiveTz, startPage: "last" },
       appearance: parseJson(map.get("appearance") ?? null, DEFAULT_SETTINGS.appearance),
       models: parseJson(map.get("models") ?? null, DEFAULT_SETTINGS.models),
     };
@@ -880,18 +901,19 @@ export class AppDatabase {
     reduceMotion?: boolean;
   }): AppSettings["general"] {
     const current = this.settings();
-    const name = (body.name ?? current.general.name).trim();
-    if (!name) throw new Error("App name is required.");
-    if (name.length > 40) throw new Error("App name must be 40 characters or fewer.");
     const timezone = body.timezone ?? current.general.timezone;
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: timezone });
     } catch {
       throw new Error("Timezone is not valid.");
     }
-    const startPage = body.startPage ?? current.general.startPage;
-    if (!["lead", "last", "settings"].includes(startPage)) throw new Error("Start page is not valid.");
-    const general = { name, timezone, startPage, reduceMotion: body.reduceMotion ?? current.general.reduceMotion };
+    if (body.timezone !== undefined) this.setMeta("timezone_customized", "1");
+    const general: AppSettings["general"] = {
+      name: "PiKo",
+      timezone,
+      startPage: "last",
+      reduceMotion: body.reduceMotion ?? current.general.reduceMotion,
+    };
     this.saveSetting("general", general);
     return general;
   }

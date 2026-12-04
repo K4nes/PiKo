@@ -21,6 +21,7 @@ import {
   createProvider,
   deleteProvider,
   getState,
+  readableErrorMessage,
   refreshProvider,
   saveDefaultModel,
   saveProvider,
@@ -32,6 +33,7 @@ import {
   updateGeneralSettings,
 } from "./api";
 import { providerLabel } from "./providerLabel";
+import { UpdateToast, useUpdateMonitor, type UpdateController } from "./UpdateToast";
 
 const BUILTIN_PROVIDERS: { id: BuiltinProviderId; name: string; baseUrl: string }[] = [
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
@@ -84,15 +86,57 @@ function FontStepper({
   );
 }
 
-function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => Promise<void> | void }) {
-  const [name, setName] = useState(state.settings.general.name);
+function timezoneOffsetLabel(timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    }).formatToParts(new Date());
+    const offset = parts.find((part) => part.type === "timeZoneName")?.value ?? "";
+    const normalized = offset.replace(/^GMT/, "UTC");
+    return normalized ? `${timeZone} (${normalized})` : timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+function buildTimezoneOptions(currentTimezone: string): { value: string; label: string }[] {
+  const supported = typeof Intl !== "undefined" && "supportedValuesOf" in Intl
+    ? (Intl as unknown as { supportedValuesOf: (key: string) => string[] }).supportedValuesOf("timeZone")
+    : [];
+  const zones = new Set<string>(supported.length ? supported : [
+    "UTC",
+    "Asia/Jakarta",
+    "Asia/Singapore",
+    "Asia/Tokyo",
+    "America/New_York",
+    "America/Los_Angeles",
+    "Europe/London",
+    "Europe/Berlin",
+  ]);
+  zones.add("UTC");
+  if (currentTimezone) zones.add(currentTimezone);
+  return Array.from(zones)
+    .sort((a, b) => a.localeCompare(b))
+    .map((tz) => ({ value: tz, label: timezoneOffsetLabel(tz) }));
+}
+
+function GeneralSettings({
+  state,
+  onSaved,
+  updateController,
+}: {
+  state: AppState;
+  onSaved: () => Promise<void> | void;
+  updateController: UpdateController;
+}) {
   const [timezone, setTimezone] = useState(state.settings.general.timezone);
-  const [startPage, setStartPage] = useState(state.settings.general.startPage);
   const [reduceMotion, setReduceMotion] = useState(state.settings.general.reduceMotion);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [typography, setTypography] = useState<TypographyPreferences>(readTypography);
+  const timezoneOptions = useMemo(() => buildTimezoneOptions(timezone), [timezone]);
 
   function changeTypography(field: "size" | "weight", direction: -1 | 1) {
     const next = stepTypography(typography, field, direction);
@@ -101,9 +145,7 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
   }
 
   useEffect(() => {
-    setName(state.settings.general.name);
     setTimezone(state.settings.general.timezone);
-    setStartPage(state.settings.general.startPage);
     setReduceMotion(state.settings.general.reduceMotion);
   }, [state.settings.general]);
 
@@ -112,9 +154,8 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
     setError(null);
     setMessage(null);
     try {
-      await updateGeneralSettings({ name, timezone, startPage, reduceMotion });
+      await updateGeneralSettings({ timezone, reduceMotion });
       await onSaved();
-      document.title = name;
       setMessage("General settings saved.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Save failed.");
@@ -142,43 +183,20 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
           <div className="section-head"><h2>General</h2></div>
           <div className="settings-row">
             <div className="row-copy">
-              <div className="row-title">App name</div>
-              <div className="row-help">Shown in the window title and in every agent's context.</div>
-            </div>
-            <input
-              className="settings-input"
-              aria-label="App name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <div className="settings-row">
-            <div className="row-copy">
               <div className="row-title">Timezone</div>
               <div className="row-help">Used for the current time agents see.</div>
             </div>
-            <input
-              className="settings-input"
-              aria-label="Timezone"
-              value={timezone}
-              placeholder="America/New_York"
-              onChange={(event) => setTimezone(event.target.value)}
-            />
-          </div>
-          <div className="settings-row">
-            <div className="row-copy">
-              <div className="row-title">Start page</div>
-              <div className="row-help">The view that opens after launch.</div>
-            </div>
             <select
               className="settings-select"
-              aria-label="Start page"
-              value={startPage}
-              onChange={(event) => setStartPage(event.target.value as "lead" | "last" | "settings")}
+              aria-label="Timezone"
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
             >
-              <option value="lead">Lead thread</option>
-              <option value="last">Last agent</option>
-              <option value="settings">Settings</option>
+              {timezoneOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </div>
         </section>
@@ -240,6 +258,55 @@ function GeneralSettings({ state, onSaved }: { state: AppState; onSaved: () => P
           <div className="kv"><span>Build</span><span className="kn">{state.runtime.build}</span></div>
           <div className="kv"><span>Runtime</span><span className="kn">{state.runtime.runtime}</span></div>
           <div className="kv"><span>Storage</span><span className="kn">{state.runtime.storage}</span></div>
+        </section>
+        <section className="settings-section">
+          <div className="section-head">
+            <h2>Updates</h2>
+            <span className="section-count">
+              {updateController.status?.updateAvailable
+                ? `v${updateController.status.latestVersion}`
+                : updateController.status?.latestVersion
+                  ? "Up to date"
+                  : "Unknown"}
+            </span>
+          </div>
+          <div className="kv">
+            <span>Version</span>
+            <span className="kn">
+              {updateController.status?.currentVersion ? `v${updateController.status.currentVersion}` : "—"}
+            </span>
+          </div>
+          <div className="kv">
+            <span>Latest</span>
+            <span className="kn">
+              {updateController.status?.latestVersion ? `v${updateController.status.latestVersion}` : "—"}
+            </span>
+          </div>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={updateController.checking || updateController.applying}
+              onClick={() => void updateController.refresh(true)}
+            >
+              {updateController.checking ? "Checking…" : "Check updates"}
+            </button>
+            {updateController.status?.updateAvailable && updateController.status.canSelfUpdate ? (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={updateController.applying}
+                onClick={() => void updateController.applyUpdate()}
+              >
+                {updateController.applying ? "Updating…" : "Update now"}
+              </button>
+            ) : null}
+          </div>
+          {updateController.error ? (
+            <div className="empty-section">{updateController.error}</div>
+          ) : updateController.status?.updateAvailable && !updateController.status.canSelfUpdate ? (
+            <div className="empty-section">Run sudo piko update on the VPS (or sudo piko setup once to enable 1-click updates).</div>
+          ) : null}
         </section>
       </aside>
     </div>
@@ -372,6 +439,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
+  const updateController = useUpdateMonitor();
   const [view, setView] = useState<"general" | "models" | "appearance" | "memory">(
     window.location.pathname.endsWith("/memory")
       ? "memory"
@@ -394,7 +462,7 @@ export default function Settings() {
         window.location.assign("/login");
         return;
       }
-      setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Settings could not load." });
+      setMessage({ tone: "error", text: readableErrorMessage(caught, "Settings could not load.") });
     }
   }
 
@@ -687,7 +755,7 @@ export default function Settings() {
             </header>
           {view === "general" ? (
             <div className="settings-content general-content">
-              <GeneralSettings state={state} onSaved={() => load()} />
+              <GeneralSettings state={state} onSaved={() => load()} updateController={updateController} />
             </div>
           ) : view === "appearance" ? (
             <div className="settings-content">
@@ -786,25 +854,6 @@ export default function Settings() {
                 ) : null}
                 <div className="settings-row">
                   <div className="row-copy">
-                    <div className="row-title">API key</div>
-                    <div className="row-help">
-                      {provider?.hasKey
-                        ? "A key is saved. It is never shown again."
-                        : "Stored encrypted. Required before saving."}
-                    </div>
-                  </div>
-                  <input
-                    className="settings-input key-input"
-                    type="password"
-                    aria-label="API key"
-                    placeholder={provider?.hasKey ? "Replace key" : "sk-…"}
-                    value={key}
-                    onChange={(event) => setKey(event.target.value)}
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="settings-row">
-                  <div className="row-copy">
                     <div className="row-title">Base URL</div>
                     <div className="row-help">
                       {builtin
@@ -823,6 +872,25 @@ export default function Settings() {
                       onChange={(event) => setBaseUrl(event.target.value)}
                     />
                   )}
+                </div>
+                <div className="settings-row">
+                  <div className="row-copy">
+                    <div className="row-title">API key</div>
+                    <div className="row-help">
+                      {provider?.hasKey
+                        ? "A key is saved. It is never shown again."
+                        : "Stored encrypted. Required before saving."}
+                    </div>
+                  </div>
+                  <input
+                    className="settings-input key-input"
+                    type="password"
+                    aria-label="API key"
+                    placeholder={provider?.hasKey ? "Replace key" : "sk-…"}
+                    value={key}
+                    onChange={(event) => setKey(event.target.value)}
+                    autoComplete="off"
+                  />
                 </div>
                 <div className="settings-actions">
                   <button type="button" className="btn-secondary" disabled={busy} onClick={() => void testConnection()}>
@@ -941,6 +1009,7 @@ export default function Settings() {
           </div>
         </main>
       </div>
+      <UpdateToast controller={updateController} />
     </div>
   );
 }

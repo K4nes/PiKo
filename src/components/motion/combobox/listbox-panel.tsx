@@ -80,12 +80,14 @@ export function ListboxPanel({
     // closed it follows the field again, so the next reveal starts from the
     // edge the panel will open on.
     if (!layout || (!open && !settledClosed)) return;
+    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+    const viewportTop = window.visualViewport?.offsetTop ?? 0;
     if (!avoidCollisions) {
       setActualSide(side);
       return;
     }
-    const below = window.innerHeight - (layout.trigger.top + layout.trigger.height);
-    const above = layout.trigger.top;
+    const below = viewportTop + viewportHeight - (layout.trigger.top + layout.trigger.height);
+    const above = layout.trigger.top - viewportTop;
     if (side === "bottom" && below < layout.content.height + sideOffset && above > below)
       setActualSide("top");
     else if (side === "top" && above < layout.content.height + sideOffset && below > above)
@@ -95,6 +97,8 @@ export function ListboxPanel({
 
   if (!portalReady) return null;
 
+  const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+  const viewportTop = window.visualViewport?.offsetTop ?? 0;
   const triggerLeft = layout?.trigger.left ?? 0;
   const triggerWidth = layout?.trigger.width ?? 0;
   const contentWidth = layout?.content.width ?? triggerWidth;
@@ -106,6 +110,11 @@ export function ListboxPanel({
         : triggerLeft;
   const maxLeft = Math.max(VIEWPORT_PADDING, window.innerWidth - contentWidth - VIEWPORT_PADDING);
   const left = Math.min(Math.max(desiredLeft, VIEWPORT_PADDING), maxLeft);
+  const availableHeight = layout
+    ? actualSide === "bottom"
+      ? Math.max(120, viewportTop + viewportHeight - (layout.trigger.top + layout.trigger.height) - sideOffset - VIEWPORT_PADDING)
+      : Math.max(120, layout.trigger.top - viewportTop - sideOffset - VIEWPORT_PADDING)
+    : Math.max(120, viewportHeight - VIEWPORT_PADDING * 2);
   const transition = reduce || !morphReady ? { duration: 0 } : SPRING_MORPH;
   // Revealed from the field's edge by a clip, so the panel keeps its size and
   // nothing reflows while it opens. Percentages throughout, so motion can
@@ -137,6 +146,7 @@ export function ListboxPanel({
           top:
             actualSide === "bottom" && layout ? layout.trigger.top + layout.trigger.height : undefined,
           bottom: actualSide === "top" && layout ? window.innerHeight - layout.trigger.top : undefined,
+          maxHeight: availableHeight,
           minWidth: triggerWidth,
           pointerEvents: open ? "auto" : "none",
           transformOrigin: actualSide === "bottom" ? "top" : "bottom",
@@ -146,11 +156,11 @@ export function ListboxPanel({
         } as CSSProperties
       }
       className={cn(
-        "fixed z-[9999] w-(--listbox-trigger-width) overflow-hidden rounded-2xl border border-border bg-background text-popover-foreground outline-none will-change-[clip-path,transform]",
+        "fixed z-[9999] flex flex-col w-(--listbox-trigger-width) overflow-hidden rounded-2xl border border-border bg-background text-popover-foreground outline-none will-change-[clip-path,transform]",
         className,
       )}
     >
-      <motion.div ref={measureRef} initial={false} animate={{ opacity: open ? 1 : 0 }} transition={transition}>
+      <motion.div ref={measureRef} initial={false} animate={{ opacity: open ? 1 : 0 }} transition={transition} className="flex min-h-0 flex-1 flex-col">
         {children}
       </motion.div>
     </motion.div>,

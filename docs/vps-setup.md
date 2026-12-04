@@ -1,11 +1,11 @@
 # PiKo on a VPS
 
-Operational guide for a native Debian or Ubuntu VPS. PiKo runs as one systemd service, listens on `127.0.0.1`, and is published as private HTTPS by `tailscale serve`. No public port is opened.
+Operational guide for a native Debian or Ubuntu VPS. PiKo runs as one systemd service and binds directly to the VPS Tailscale IPv4 address (`http://<tailscale-ip>:8787`). No public port is opened.
 
 - [Install from a private repository](#install-from-a-private-repository)
 - [Install from a local tarball](#install-from-a-local-tarball)
 - [Model provider setup](#model-provider-setup)
-- [Tailscale HTTPS](#tailscale-https)
+- [Tailscale access](#tailscale-access)
 - [Tailscale ACL](#tailscale-acl)
 - [Ubuntu 24.04 and bubblewrap](#ubuntu-2404-and-bubblewrap)
 - [Upgrades and rollback](#upgrades-and-rollback)
@@ -92,22 +92,14 @@ Setup fetches `<base URL>/models`, lists up to 12 models, and asks for the defau
 
 Setup writes `MODEL_PROVIDER_ID`, `MODEL_PROVIDER_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_ID` to `/var/lib/piko/.env`. On first start the server seeds the whole catalog. Seeding is skipped once a provider exists in **Settings → Models**. Re-running setup asks `Keep existing model provider? (Y/n)` so an existing provider stays reconfigurable.
 
-## Tailscale HTTPS
+## Tailscale access
 
-`piko setup` runs `tailscale up` when the node is not connected, then `tailscale serve --bg <port>` to proxy `https://<host>.<tailnet>.ts.net` to `http://127.0.0.1:<port>`.
+`piko setup` runs `tailscale up` when the node is not connected, detects the node's Tailscale IPv4 address (`tailscale status --json`), clears any legacy `tailscale serve` route on `:443`, and sets `HOST=<tailscale-ip>` in `/var/lib/piko/.env`. Access stays private on your WireGuard tailnet without requiring MagicDNS or browser DNS changes, and `APP_PASSWORD` is enforced whenever `HOST` is non-loopback.
 
-HTTPS certificates are a tailnet setting:
-
-1. Open <https://login.tailscale.com/admin/dns>.
-2. Enable **MagicDNS**.
-3. Enable **HTTPS Certificates**.
-
-Then run `sudo piko setup` again, or `tailscale serve --bg 8787` directly. `piko setup` prints this link when certificates are not enabled, instead of failing silently.
-
-Check the current route:
+Check the current bind and URL:
 
 ```bash
-tailscale serve status
+tailscale ip -4
 piko status
 ```
 
@@ -132,7 +124,7 @@ In the Tailscale admin console → **Access controls**, an allow-list policy tha
     {
       "src": ["autogroup:member"],
       "dst": ["tag:piko"],
-      "ip": ["443"]
+      "ip": ["8787"]
     },
     {
       "src": ["tag:piko"],
@@ -143,7 +135,7 @@ In the Tailscale admin console → **Access controls**, an allow-list policy tha
 }
 ```
 
-Tailscale ACLs are allow rules: a node gets only what a grant names. With this policy, `tag:piko` cannot reach other devices, and members reach PiKo only on HTTPS. Internet egress from the VPS is not filtered by tailnet ACLs; use a host firewall if the agent must be limited there too.
+Tailscale ACLs are allow rules: a node gets only what a grant names. With this policy, `tag:piko` cannot reach other devices, and members reach PiKo only on port `8787`. Internet egress from the VPS is not filtered by tailnet ACLs; use a host firewall if the agent must be limited there too.
 
 ## Ubuntu 24.04 and bubblewrap
 
@@ -222,12 +214,12 @@ Uninstall stops and disables `piko.service`, removes the unit file, clears the S
 | --- | --- |
 | `piko status` shows no health response | `piko logs`, then `journalctl -u piko -n 100` |
 | Setup stops at 4/6 Configuration | stdin is closed or detached. Run `sudo piko setup` in an interactive terminal; do not pipe install output into `sudo`. |
-| HTTPS URL does not load | `tailscale serve status`; enable HTTPS Certificates in the admin console |
-| `tailscale serve` fails | An existing route may own :443; inspect with `tailscale serve status` |
+| Tailscale URL does not load | `piko status` and `tailscale ip -4`; verify `APP_PASSWORD` is set in `/var/lib/piko/.env` and port `8787` is reachable over `tailscale0` |
+| Legacy `tailscale serve` route still active | Re-run `sudo piko setup`, or run `sudo tailscale serve --https=443 off` |
 | `bubblewrap cannot run` | Ubuntu 24.04 AppArmor profile (above), then `piko doctor` |
 | Install returns 404 | Token scope, `PIKO_REPO`, and that the release is published |
 | Update rolls back | The new release is unhealthy; `piko logs` shows why. The previous release is restored |
-| Forgot the password | Re-run `sudo piko setup`; blank keeps the current one, `none` disables the login screen |
+| Forgot the password | Re-run `sudo piko setup`; blank keeps the current one (`none` only disables auth when `HOST` is loopback) |
 | Lost `KEY_ENCRYPTION_SECRET` | Provider keys are unreadable; re-enter them in **Settings → Models** |
 
 Re-running `piko setup` preserves existing values and the encryption secret. If `.env` already has a model provider, setup asks whether to keep it instead of skipping the step.

@@ -21,6 +21,7 @@ export interface ComboboxTriggerProps {
 
 export function ComboboxTrigger({ children, className }: ComboboxTriggerProps) {
   const context = useComboboxContext("ComboboxTrigger");
+  const canTouch = useTouchCapable();
 
   return (
     <div
@@ -30,6 +31,10 @@ export function ComboboxTrigger({ children, className }: ComboboxTriggerProps) {
       onPointerDown={(event) => {
         if (context.disabled || event.target === context.inputRef.current) return;
         event.preventDefault();
+        if (canTouch) {
+          context.setOpen(!context.open);
+          return;
+        }
         context.inputRef.current?.focus({ preventScroll: true });
         context.setOpen(true);
       }}
@@ -169,22 +174,30 @@ export function ComboboxInput({
           context.open ? context.activeItemId : undefined
         }
         autoComplete="off"
+        readOnly={canTouch}
+        inputMode={canTouch ? "none" : props.inputMode}
         disabled={context.disabled}
-        value={context.open ? context.query : (selectedLabel ?? "")}
+        value={context.open && !canTouch ? context.query : (selectedLabel ?? "")}
         placeholder={placeholder ?? context.t("inputPlaceholder")}
         onPointerDown={(event) => {
           onPointerDown?.(event);
-          if (event.defaultPrevented || context.open) return;
+          if (event.defaultPrevented) return;
+          if (canTouch) {
+            event.preventDefault();
+            context.setOpen(!context.open);
+            return;
+          }
+          if (context.open) return;
           event.preventDefault();
           context.inputRef.current?.focus({ preventScroll: true });
           context.setOpen(true);
         }}
         onFocus={(event) => {
-          context.setOpen(true);
+          if (!canTouch) context.setOpen(true);
           onFocus?.(event);
         }}
         onClick={(event) => {
-          context.setOpen(true);
+          if (!canTouch) context.setOpen(true);
           onClick?.(event);
         }}
         onChange={(event) => {

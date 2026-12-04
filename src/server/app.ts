@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import type { AuthUser } from "../shared/types.ts";
+import type { AuthUser, MessageSubmitMode } from "../shared/types.ts";
 import { authMode, authenticate, checkPassword, clearSessionCookie, sessionCookie } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { PiKoRuntime } from "./runtime.ts";
+import { CURRENT_VERSION, getUpdateStatus, triggerSelfUpdate } from "./updater.ts";
 
 type AppEnv = {
   Variables: { user: AuthUser };
@@ -13,6 +14,7 @@ export function createApi(runtime: PiKoRuntime, config: Config) {
 
   app.get("/api/health", (c) => c.json({
     ok: true,
+    version: CURRENT_VERSION,
     authMode: authMode(config),
     configured: true,
     loginUrl: "/login",
@@ -60,15 +62,29 @@ export function createApi(runtime: PiKoRuntime, config: Config) {
   });
 
   app.post("/api/messages", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { agentId?: string; text?: string } | null;
+    const body = (await c.req.json().catch(() => null)) as { agentId?: string; text?: string; mode?: MessageSubmitMode } | null;
     if (!body?.agentId || typeof body.text !== "string" || !body.text.trim()) {
       return c.json({ error: "agentId and text are required" }, 400);
     }
+    const mode: MessageSubmitMode = body.mode === "steer" ? "steer" : "queue";
     try {
-      const result = await runtime.sendMessage(body.agentId, body.text);
+      const result = await runtime.sendMessage(body.agentId, body.text, mode);
       return c.json(result, 202);
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message : "Message failed." }, 400);
+    }
+  });
+
+  app.get("/api/update", async (c) => {
+    const force = c.req.query("force") === "1" || c.req.query("force") === "true";
+    return c.json(await getUpdateStatus(force));
+  });
+
+  app.post("/api/update", async (c) => {
+    try {
+      return c.json(await triggerSelfUpdate(), 202);
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Update failed." }, 400);
     }
   });
 

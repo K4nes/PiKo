@@ -1,13 +1,57 @@
-import type { AppState, ModelInfo, Provider, ReasoningLevel } from "../shared/types";
+import type { AppState, Health, MessageSubmitMode, ModelInfo, Provider, ReasoningLevel, UpdateStatus } from "../shared/types";
 
 export class Unauthorized extends Error {}
 
-export async function getState(agentId?: string): Promise<AppState> {
+export class NetworkError extends Error {
+  constructor(message = "Connection interrupted. Reconnecting…") {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function isNetworkFailure(error: unknown): boolean {
+  if (error instanceof NetworkError) return true;
+  if (!(error instanceof TypeError)) return false;
+  return /failed to fetch|load failed|networkerror|network request failed/i.test(error.message);
+}
+
+export function readableErrorMessage(error: unknown, fallback: string): string {
+  if (isNetworkFailure(error)) return "Connection interrupted. Check your network and try again.";
+  return error instanceof Error ? error.message : fallback;
+}
+
+async function fetchWithRetry(input: string, init: RequestInit, retries = 1): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetch(input, { credentials: "same-origin", ...init });
+    } catch (caught) {
+      if (isAbortError(caught)) throw caught;
+      if (attempt < retries && isNetworkFailure(caught) && !init.signal?.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        continue;
+      }
+      if (isNetworkFailure(caught)) throw new NetworkError();
+      throw caught;
+    }
+  }
+}
+
+export async function getState(agentId?: string, options?: { signal?: AbortSignal }): Promise<AppState> {
   const query = agentId ? `?agent=${encodeURIComponent(agentId)}` : "";
-  const response = await fetch(`/api/state${query}`, { credentials: "same-origin" });
+  const response = await fetchWithRetry(`/api/state${query}`, { signal: options?.signal }, 1);
   if (response.status === 401) throw new Unauthorized("unauthorized");
   if (!response.ok) throw new Error(`State request failed: ${response.status}`);
   return response.json() as Promise<AppState>;
+}
+
+export async function getHealth(): Promise<Health> {
+  const response = await fetchWithRetry("/api/health", {}, 0);
+  if (!response.ok) throw new Error(`Health check failed: ${response.status}`);
+  return response.json() as Promise<Health>;
 }
 
 export async function signOut(): Promise<void> {
@@ -16,24 +60,43 @@ export async function signOut(): Promise<void> {
   window.location.assign(body.redirect ?? "/login");
 }
 
-export async function sendMessage(agentId: string, text: string): Promise<{ taskId: string }> {
-  const response = await fetch("/api/messages", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ agentId, text }),
-  });
+export async function sendMessage(
+  agentId: string,
+  text: string,
+  mode: MessageSubmitMode = "queue",
+): Promise<{ taskId: string }> {
+  const response = await fetchWithRetry(
+    "/api/messages",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId, text, mode }),
+    },
+    1,
+  );
   if (response.status === 401) throw new Unauthorized("unauthorized");
-  if (!response.ok) throw new Error(`Message failed: ${response.status}`);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Message failed: ${response.status}`);
+  }
   return response.json() as Promise<{ taskId: string }>;
 }
 
 async function jsonRequest<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, { credentials: "same-origin", ...init });
+  const method = (init.method ?? "GET").toUpperCase();
+  const response = await fetchWithRetry(url, init, method === "GET" ? 1 : 0);
   if (response.status === 401) throw new Unauthorized("unauthorized");
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(body.error ?? `Request failed: ${response.status}`);
   return body;
+}
+
+export function getUpdateStatus(force = false): Promise<UpdateStatus> {
+  return jsonRequest(`/api/update${force ? "?force=1" : ""}`, { method: "GET" });
+}
+
+export function triggerUpdate(): Promise<{ ok: boolean; updating: boolean; targetVersion: string | null }> {
+  return jsonRequest("/api/update", { method: "POST" });
 }
 
 export type ProviderResult = { provider: Provider; models: ModelInfo[] };
