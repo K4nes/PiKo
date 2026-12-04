@@ -25,9 +25,9 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { Models } from "@earendil-works/pi-ai";
-import type { AppSettings, AppState, Entry, MessageSubmitMode, ModelInfo, Provider, ReasoningLevel } from "../shared/types.ts";
+import type { AppSettings, AppState, Entry, MessageSubmitMode, ModelInfo, Provider, ReasoningLevel, SettingsState } from "../shared/types.ts";
 import type { Config } from "./config.ts";
-import { AppDatabase, LEAD_ID, type AgentRow, type TaskRow } from "./db.ts";
+import { AppDatabase, LEAD_ID, type AgentRow, type MemoryRow, type TaskRow } from "./db.ts";
 import { buildModels } from "./models.ts";
 import { pikoSections } from "./prompt.ts";
 import { openSecret, sealSecret } from "./secrets.ts";
@@ -585,8 +585,7 @@ export class PiKoRuntime {
     return mapped;
   }
 
-  async state(activeAgentId?: string): Promise<Omit<AppState, "user" | "runtime">> {
-    const tasks = this.db.tasks().map((row) => this.db.taskFromRow(row));
+  #baseState(activeAgentId: string | undefined, memory: MemoryRow[]): Omit<SettingsState, "user" | "runtime"> {
     const rows = this.db.agentRows();
     const agents = rows.map((row) => this.db.agentFromRow(row, this.db.agentState(row.id)));
     const active = activeAgentId && agents.some((agent) => agent.id === activeAgentId)
@@ -596,13 +595,24 @@ export class PiKoRuntime {
     return {
       agents,
       activeAgentId: active,
-      entries: await this.entries(active),
-      tasks,
-      memory: this.db.memory().map((row) => this.db.memoryFromRow(row)),
+      memory: memory.map((row) => this.db.memoryFromRow(row)),
       settings: this.db.settings(),
       providers,
       models: this.db.models(),
     };
+  }
+
+  async state(activeAgentId?: string): Promise<Omit<AppState, "user" | "runtime">> {
+    const base = this.#baseState(activeAgentId, this.db.stateMemory());
+    return {
+      ...base,
+      entries: await this.entries(base.activeAgentId),
+      tasks: this.db.stateTasks().map((row) => this.db.taskFromRow(row)),
+    };
+  }
+
+  settingsState(activeAgentId?: string): Omit<SettingsState, "user" | "runtime"> {
+    return this.#baseState(activeAgentId, this.db.memory());
   }
 
   async sendMessage(agentId: string, text: string, mode: MessageSubmitMode = "queue"): Promise<{ taskId: string }> {

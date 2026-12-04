@@ -148,6 +148,8 @@ export type AppState = {
   };
 };
 
+export type SettingsState = Omit<AppState, "entries" | "tasks">;
+
 export type MessageSubmitMode = "queue" | "steer";
 
 export type UpdateStatus = {

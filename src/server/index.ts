@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { resolve } from "node:path";
+import { etag } from "hono/etag";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.ts";
 import { AppDatabase } from "./db.ts";
@@ -9,6 +10,8 @@ import { PiKoRuntime } from "./runtime.ts";
 
 // Resolve from the module, not the working directory: releases run under /opt/piko.
 const CLIENT_DIR = fileURLToPath(new URL("../../dist/client", import.meta.url));
+const ASSET_DIR = resolve(CLIENT_DIR, "assets");
+const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -20,8 +23,26 @@ async function main(): Promise<void> {
   await runtime.start();
 
   const app = createApi(runtime, config);
-  app.use("*", serveStatic({ root: CLIENT_DIR }));
-  app.get("*", serveStatic({ path: resolve(CLIENT_DIR, "index.html") }));
+  const respondWithEtag = etag();
+  app.use("*", (c, next) => (c.req.path.startsWith("/assets/") ? next() : respondWithEtag(c, next)));
+  app.use(
+    "*",
+    serveStatic({
+      root: CLIENT_DIR,
+      precompressed: true,
+      onFound: (path, c) => {
+        c.header("cache-control", path.startsWith(ASSET_DIR + sep) ? IMMUTABLE_CACHE : "no-cache");
+      },
+    }),
+  );
+  app.get(
+    "*",
+    serveStatic({
+      path: resolve(CLIENT_DIR, "index.html"),
+      precompressed: true,
+      onFound: (_path, c) => c.header("cache-control", "no-cache"),
+    }),
+  );
 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     console.log(`PiKo listening on http://${info.address}:${info.port}`);

@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 async function createAgent(screen: any, name: string) {
   await screen.getByRole('button', { name: /New agent/ }).click();

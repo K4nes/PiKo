@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 test.describe('agent profile and mind', () => {
   test('edits the profile and persona, and the next reply follows the persona', async ({ app, screen, browser }) => {

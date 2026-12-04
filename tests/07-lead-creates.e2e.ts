@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 const baseUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 

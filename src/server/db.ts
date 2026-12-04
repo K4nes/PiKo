@@ -564,6 +564,15 @@ export class AppDatabase {
     return this.#all<TaskRow>("SELECT * FROM tasks ORDER BY created_at ASC");
   }
 
+  stateTasks(): TaskRow[] {
+    return this.#all<TaskRow>(
+      `SELECT * FROM tasks
+       WHERE status IN ('queued', 'running')
+          OR id IN (SELECT id FROM tasks ORDER BY created_at DESC LIMIT 200)
+       ORDER BY created_at ASC`,
+    );
+  }
+
   task(id: string): TaskRow | null {
     return this.#get<TaskRow>("SELECT * FROM tasks WHERE id = ?", id) ?? null;
   }
@@ -699,6 +708,10 @@ export class AppDatabase {
     return agentId
       ? this.#all<MemoryRow>("SELECT * FROM memory WHERE agent_id = ? ORDER BY updated_at DESC", agentId)
       : this.#all<MemoryRow>("SELECT * FROM memory ORDER BY updated_at DESC");
+  }
+
+  stateMemory(): MemoryRow[] {
+    return this.#all<MemoryRow>("SELECT * FROM memory ORDER BY updated_at DESC LIMIT 500");
   }
 
   memoryFromRow(row: MemoryRow): MemoryFact {

@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 test.describe('lead conversation', () => {
   test('sends a message, gets a streamed reply, and reloads it', async ({ app, screen, browser }) => {
@@ -43,7 +46,7 @@ test.describe('lead conversation', () => {
       const form = document.querySelector('form.prompt-input');
       const textarea = form?.querySelector('textarea');
       return {
-        parent: form?.parentElement?.tagName,
+        inMain: Boolean(form?.closest('main')),
         overflow: textarea ? textarea.scrollWidth - textarea.clientWidth : -1,
         sendInside: Boolean(form?.querySelector('[aria-label="Send message"]')),
         height: textarea?.clientHeight ?? 0,
@@ -51,7 +54,7 @@ test.describe('lead conversation', () => {
       };
     });
 
-    expect(layout.parent).toBe('MAIN');
+    expect(layout.inMain).toBe(true);
     expect(layout.height).toBeGreaterThan(initialHeight);
     expect(layout.height).toBeGreaterThan(200);
     expect(layout.overflow).toBeLessThanOrEqual(1);

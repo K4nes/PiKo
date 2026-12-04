@@ -1,6 +1,9 @@
 import './setup';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { useMockProvider } from './mock-provider';
+
+useMockProvider();
 
 test.describe('workspace tools', () => {
   test('runs bash and read, then answers from the file', async ({ app, screen }) => {
