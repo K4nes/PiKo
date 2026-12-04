@@ -18,4 +18,5 @@ export function cacheWorkspaceState(state: AppState): void {
 
 export function cacheSettingsState(state: SettingsState): void {
   settings = state;
+  if (workspace) workspace = { ...workspace, ...state };
 }

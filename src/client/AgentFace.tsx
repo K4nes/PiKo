@@ -39,9 +39,8 @@ export function AgentFace({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      || document.documentElement.dataset.reduceMotion === "true";
-    if (reduceMotion) return;
+    // Skip the animated avatar chunk when the OS asks for less motion; initials render instead.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let cancelled = false;
     let element: BoopFace | null = null;
     void import("boopface")
