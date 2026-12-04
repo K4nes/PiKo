@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -32,7 +33,7 @@ import { pikoSections } from "./prompt.ts";
 import { openSecret, sealSecret } from "./secrets.ts";
 import { createPiKoTools, type PiKoActions } from "./tools.ts";
 import { ConfinedExecutionEnv } from "./sandbox.ts";
-import { listModels, testProvider } from "./providers.ts";
+import { listModels, testProvider, getBuiltinProvider, isBuiltinProvider, type ModelSummary } from "./providers.ts";
 import { modelCapabilities } from "../shared/model-capabilities.ts";
 
 const ctx: Context = BACKGROUND_CONTEXT;
@@ -114,6 +115,31 @@ function answerText(records: readonly EntryRecord[]): string {
 
 function sameBase(left: string, right: string): boolean {
   return left.replace(/\/+$/, "").toLowerCase() === right.replace(/\/+$/, "").toLowerCase();
+}
+
+function parsedBaseUrl(value: string): string {
+  const baseUrl = value.trim().replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Base URL must be a valid http(s) URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Base URL must be http or https.");
+  }
+  return baseUrl;
+}
+
+function providerName(value: string | undefined, fallback: string): string {
+  const name = (value ?? "").trim() || fallback;
+  if (name.length > 40) throw new Error("Provider name must be 40 characters or fewer.");
+  return name;
+}
+
+function providerSlug(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+  return slug || "provider";
 }
 
 function failureText(settled: SettledSubmissionRecord): string {
@@ -213,21 +239,48 @@ export class PiKoRuntime {
   }
 
   async #seedEnvironmentModel(): Promise<void> {
-    const { baseUrl, apiKey, id, name } = this.config.model;
-    if (!baseUrl || !apiKey || !id) return;
+    const { baseUrl: rawBaseUrl, apiKey, id, name } = this.config.model;
+    if (!rawBaseUrl || !apiKey) return;
     if (this.db.providers().length > 0) return;
+    let baseUrl: string;
+    try {
+      baseUrl = parsedBaseUrl(rawBaseUrl);
+    } catch (error) {
+      console.warn(`[piko] Skipping environment model seed: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const providerId = this.config.model.providerId
+      ?? (sameBase(baseUrl, "https://openrouter.ai/api/v1") ? "openrouter" : "custom");
+    const providerName = getBuiltinProvider(providerId)?.name
+      ?? (this.config.model.providerName?.trim() || "Custom");
+    let catalog: ModelSummary[] = [];
+    try {
+      catalog = await listModels(baseUrl, apiKey);
+    } catch (error) {
+      if (!id) {
+        console.warn(`[piko] Could not fetch models from ${baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      console.warn(`[piko] Could not fetch models from ${baseUrl}: ${error instanceof Error ? error.message : String(error)}. Seeding MODEL_ID ${id} only.`);
+      catalog = [{ id, name: name ?? id, contextWindow: null, ...modelCapabilities(id) }];
+    }
+    if (catalog.length === 0 && id) {
+      catalog = [{ id, name: name ?? id, contextWindow: null, ...modelCapabilities(id) }];
+    }
+    if (catalog.length === 0) return;
     const sealed = await sealSecret(apiKey, this.config.encryptionSecret);
-    const capabilities = modelCapabilities(id);
-    this.db.saveProvider("custom", "Custom", baseUrl, sealed, [{
-      providerId: "custom",
-      id,
-      name: name ?? id,
-      contextWindow: null,
-      ...capabilities,
-    }]);
+    this.db.saveProvider(providerId, providerName, baseUrl, sealed, catalog.map((model) => ({
+      providerId,
+      id: model.id,
+      name: model.name,
+      contextWindow: model.contextWindow,
+      reasoning: model.reasoning,
+      efforts: model.efforts,
+    })));
     const settings = this.db.settings();
     if (!settings.models.defaultProvider || !settings.models.defaultModel) {
-      this.db.saveSetting("models", { defaultProvider: "custom", defaultModel: id });
+      const preferred = id && catalog.some((model) => model.id === id) ? id : catalog[0]!.id;
+      this.db.saveSetting("models", { defaultProvider: providerId, defaultModel: preferred });
     }
   }
 
@@ -1008,36 +1061,8 @@ export class PiKoRuntime {
     this.#configured.clear();
   }
 
-  async saveProvider(
-    id: string,
-    body: { name?: string; baseUrl?: string; key?: string },
-  ): Promise<{ provider: Provider; models: ModelInfo[] }> {
-    if (id !== "openrouter" && id !== "custom") throw new Error("Unknown provider.");
-    const baseUrl = id === "openrouter" ? "https://openrouter.ai/api/v1" : (body.baseUrl ?? "").trim();
-    if (id === "custom") {
-      let parsed: URL;
-      try {
-        parsed = new URL(baseUrl);
-      } catch {
-        throw new Error("Base URL must be a valid http(s) URL.");
-      }
-      if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Base URL must be http or https.");
-    }
-    const existing = this.db.provider(id);
-    const name = id === "openrouter"
-      ? "OpenRouter"
-      : (body.name?.trim() || existing?.name.trim() || "Custom");
-    if (name.length > 40) throw new Error("Provider name must be 40 characters or fewer.");
-    const incoming = body.key?.trim() ?? "";
-    const key = incoming
-      ? incoming
-      : existing && sameBase(existing.base_url, baseUrl)
-        ? await openSecret(existing.sealed_key, this.config.encryptionSecret)
-        : (() => { throw new Error("API key required for a new base URL."); })();
-    const models = await listModels(baseUrl, key);
-    if (models.length === 0) throw new Error("The endpoint returned no models.");
-    const sealed = await sealSecret(key, this.config.encryptionSecret);
-    this.db.saveProvider(id, name, baseUrl, sealed, models.map((model) => ({
+  #saveCatalog(id: string, name: string, baseUrl: string, sealed: string, catalog: ModelSummary[]): void {
+    this.db.saveProvider(id, name, baseUrl, sealed, catalog.map((model) => ({
       providerId: id,
       id: model.id,
       name: model.name,
@@ -1045,22 +1070,125 @@ export class PiKoRuntime {
       reasoning: model.reasoning,
       efforts: model.efforts,
     })));
-    const settings = this.db.settings();
-    if (!settings.models.defaultProvider || !settings.models.defaultModel) {
-      this.db.saveSetting("models", { defaultProvider: id, defaultModel: models[0]!.id });
-    }
-    this.#rebuildModels();
-    this.changed();
+  }
+
+  #providerResult(id: string): { provider: Provider; models: ModelInfo[] } {
     return {
       provider: this.db.providerFromRow(this.db.provider(id)!),
       models: this.db.models().filter((model) => model.providerId === id),
     };
   }
 
-  async testSavedProvider(id: string, body: { baseUrl?: string; key?: string }): Promise<{ ok: boolean; error?: string }> {
+  #customProviderId(name: string): string {
+    const base = `custom-${providerSlug(name)}`;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const id = `${base}-${randomBytes(2).toString("hex")}`;
+      if (!isBuiltinProvider(id) && !this.db.provider(id)) return id;
+    }
+    throw new Error("Could not create a unique provider id.");
+  }
+
+  #syncDefaultModel(id: string, catalog: ModelSummary[]): void {
+    const settings = this.db.settings();
+    if (!settings.models.defaultProvider || !settings.models.defaultModel) {
+      this.db.saveSetting("models", { defaultProvider: id, defaultModel: catalog[0]!.id });
+      return;
+    }
+    if (settings.models.defaultProvider === id && !catalog.some((model) => model.id === settings.models.defaultModel)) {
+      this.db.saveSetting("models", { defaultProvider: id, defaultModel: catalog[0]!.id });
+    }
+  }
+
+  async saveProvider(
+    id: string,
+    body: { name?: string; baseUrl?: string; key?: string },
+  ): Promise<{ provider: Provider; models: ModelInfo[] }> {
+    const builtin = getBuiltinProvider(id);
+    const existing = this.db.provider(id);
+    const knownCustom = id === "custom" || id.startsWith("custom-") || (existing !== null && !isBuiltinProvider(id));
+    if (!builtin && !knownCustom) throw new Error("Unknown provider.");
+    const baseUrl = builtin ? builtin.baseUrl : parsedBaseUrl(body.baseUrl ?? existing?.base_url ?? "");
+    const name = builtin ? builtin.name : providerName(body.name, existing?.name.trim() || "Custom");
+    const incoming = body.key?.trim() ?? "";
+    const key = incoming
+      ? incoming
+      : existing && sameBase(existing.base_url, baseUrl)
+        ? await openSecret(existing.sealed_key, this.config.encryptionSecret)
+        : (() => { throw new Error("API key required for a new base URL."); })();
+    const catalog = await listModels(baseUrl, key);
+    if (catalog.length === 0) throw new Error("The endpoint returned no models.");
+    const sealed = await sealSecret(key, this.config.encryptionSecret);
+    this.#saveCatalog(id, name, baseUrl, sealed, catalog);
+    this.#syncDefaultModel(id, catalog);
+    this.#rebuildModels();
+    this.changed();
+    return this.#providerResult(id);
+  }
+
+  async createCustomProvider(
+    body: { name?: string; baseUrl?: string; key?: string },
+  ): Promise<{ provider: Provider; models: ModelInfo[] }> {
+    const baseUrl = parsedBaseUrl(body.baseUrl ?? "");
+    const name = providerName(body.name, "Custom");
+    const key = body.key?.trim() ?? "";
+    if (!key) throw new Error("API key is required.");
+    const catalog = await listModels(baseUrl, key);
+    if (catalog.length === 0) throw new Error("The endpoint returned no models.");
+    const id = this.#customProviderId(name);
+    const sealed = await sealSecret(key, this.config.encryptionSecret);
+    this.#saveCatalog(id, name, baseUrl, sealed, catalog);
+    this.#syncDefaultModel(id, catalog);
+    this.#rebuildModels();
+    this.changed();
+    return this.#providerResult(id);
+  }
+
+  async refreshProvider(id: string): Promise<{ provider: Provider; models: ModelInfo[] }> {
+    const existing = this.db.provider(id);
+    if (!existing) throw new Error("Provider not found.");
+    const key = await openSecret(existing.sealed_key, this.config.encryptionSecret);
+    const catalog = await listModels(existing.base_url, key);
+    if (catalog.length === 0) throw new Error("The endpoint returned no models.");
+    const current = this.db.provider(id);
+    if (!current || current.base_url !== existing.base_url || current.sealed_key !== existing.sealed_key) {
+      throw new Error("Provider changed while refreshing. Try again.");
+    }
+    this.#saveCatalog(id, current.name, current.base_url, current.sealed_key, catalog);
+    this.#syncDefaultModel(id, catalog);
+    this.#rebuildModels();
+    this.changed();
+    return this.#providerResult(id);
+  }
+
+  async deleteCustomProvider(id: string): Promise<void> {
+    if (isBuiltinProvider(id)) throw new Error("Built-in providers cannot be deleted.");
+    if (!this.db.provider(id)) throw new Error("Provider not found.");
+    this.db.deleteProvider(id);
+    this.#rebuildModels();
+    this.changed();
+  }
+
+  async testNewProvider(
+    body: { baseUrl?: string; key?: string },
+  ): Promise<{ ok: boolean; error?: string; count?: number }> {
     try {
-      const baseUrl = id === "openrouter" ? "https://openrouter.ai/api/v1" : (body.baseUrl ?? "").trim();
-      if (!baseUrl) throw new Error("Base URL is required.");
+      const baseUrl = parsedBaseUrl(body.baseUrl ?? "");
+      const key = body.key?.trim() ?? "";
+      if (!key) throw new Error("API key is required.");
+      const result = await testProvider("custom", baseUrl, key);
+      return { ok: true, count: result.count ?? undefined };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Connection failed." };
+    }
+  }
+
+  async testSavedProvider(
+    id: string,
+    body: { baseUrl?: string; key?: string },
+  ): Promise<{ ok: boolean; error?: string; count?: number }> {
+    try {
+      const builtin = getBuiltinProvider(id);
+      const baseUrl = builtin ? builtin.baseUrl : parsedBaseUrl(body.baseUrl ?? "");
       const incoming = body.key?.trim() ?? "";
       const existing = this.db.provider(id);
       const key = incoming
@@ -1068,8 +1196,8 @@ export class PiKoRuntime {
         : existing && sameBase(existing.base_url, baseUrl)
           ? await openSecret(existing.sealed_key, this.config.encryptionSecret)
           : (() => { throw new Error("API key required to test a different base URL."); })();
-      await testProvider(id, baseUrl, key);
-      return { ok: true };
+      const result = await testProvider(id, baseUrl, key);
+      return { ok: true, count: result.count ?? undefined };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "Connection failed." };
     }

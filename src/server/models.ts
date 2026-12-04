@@ -2,6 +2,7 @@ import { createModels, createProvider, type Model, type Models, type Provider } 
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { AppDatabase, ModelRow, ProviderRow } from "./db.ts";
 import { openSecret } from "./secrets.ts";
+import { getBuiltinProvider } from "./providers.ts";
 import { modelCapabilities } from "../shared/model-capabilities.ts";
 
 function modelFromRow(row: ModelRow, baseUrl: string): Model<"openai-completions"> {
@@ -31,13 +32,14 @@ function providerFromRows(
   models: ModelRow[],
   secret: string,
 ): Provider<"openai-completions"> {
+  const name = getBuiltinProvider(row.id)?.name ?? (row.name.trim() || "Custom");
   return createProvider({
     id: row.id,
-    name: row.id === "openrouter" ? "OpenRouter" : row.name.trim() || "Custom",
+    name,
     baseUrl: row.base_url,
     auth: {
       apiKey: {
-        name: row.id === "openrouter" ? "OpenRouter API key" : `${row.name.trim() || "Custom"} API key`,
+        name: `${name} API key`,
         resolve: async () => {
           const current = db.provider(row.id);
           if (!current || !current.sealed_key) return undefined;

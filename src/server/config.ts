@@ -10,6 +10,8 @@ export type Config = {
   authSecret: string;
   encryptionSecret: string;
   model: {
+    providerId: string | null;
+    providerName: string | null;
     baseUrl: string | null;
     apiKey: string | null;
     id: string | null;
@@ -82,6 +84,8 @@ export function loadConfig(): Config {
     authSecret: derive(secret, "session-signing"),
     encryptionSecret: derive(secret, "provider-encryption"),
     model: {
+      providerId: env("MODEL_PROVIDER_ID"),
+      providerName: env("MODEL_PROVIDER_NAME"),
       baseUrl: env("MODEL_BASE_URL"),
       apiKey: env("MODEL_API_KEY") ?? env("OPENROUTER_API_KEY"),
       id: env("MODEL_ID"),

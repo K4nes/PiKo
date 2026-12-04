@@ -207,8 +207,7 @@ elif [ ! -t 0 ]; then
   # When piped into sudo (use_pty), /dev/tty is sudo's isolated PTY and never receives keyboard input.
   echo
   log "PiKo v$version installed"
-  echo "  Finish setup in your terminal:"
-  echo "    sudo piko setup"
+  echo "  Finish setup in an interactive terminal: sudo piko setup"
   exit 0
 else
   log "Starting interactive setup"

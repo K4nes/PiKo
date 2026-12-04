@@ -144,10 +144,42 @@ export function createApi(runtime: PiKoRuntime, config: Config) {
     }
   });
 
+  app.post("/api/providers/test", async (c) => {
+    const body = await c.req.json().catch(() => ({})) as { baseUrl?: string; key?: string };
+    const result = await runtime.testNewProvider(body);
+    return c.json(result, result.ok ? 200 : 400);
+  });
+
   app.post("/api/providers/:id/test", async (c) => {
     const body = await c.req.json().catch(() => ({})) as { baseUrl?: string; key?: string };
     const result = await runtime.testSavedProvider(c.req.param("id"), body);
     return c.json(result, result.ok ? 200 : 400);
+  });
+
+  app.post("/api/providers", async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({})) as { name?: string; baseUrl?: string; key?: string };
+      return c.json(await runtime.createCustomProvider(body), 201);
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Save failed." }, 400);
+    }
+  });
+
+  app.post("/api/providers/:id/refresh", async (c) => {
+    try {
+      return c.json(await runtime.refreshProvider(c.req.param("id")));
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Refresh failed." }, 400);
+    }
+  });
+
+  app.delete("/api/providers/:id", async (c) => {
+    try {
+      await runtime.deleteCustomProvider(c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Delete failed." }, 400);
+    }
   });
 
   app.put("/api/providers/:id", async (c) => {

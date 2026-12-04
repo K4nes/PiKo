@@ -15,7 +15,7 @@ The app runs as one Node.js process with two SQLite databases. It is designed fo
 - **Reasoning effort.** The composer starts at Auto and offers the levels the selected model supports. The choice is stored on the active agent.
 - **Distinct agents.** New agents get a random face and colors that differ from the lead.
 - **Tools.** Agents can use `read`, `write`, `edit`, `bash`, `fetch_url`, `web_search`, `remember`, `recall`, `list_agents`, and `handoff`. Only the lead has `create_agent`.
-- **Models.** Use OpenRouter or a named custom OpenAI-compatible provider. The provider catalog supplies model ids, names, and context windows.
+- **Models.** Use the built-in OpenRouter provider, or add any number of named custom OpenAI-compatible providers. The provider catalog supplies model ids, names, and context windows.
 - **Local first.** The API and the React client are served by the same process. Data stays on your disk.
 - **Optional password login.** Use a password before exposing the server.
 
@@ -49,13 +49,14 @@ With `APP_PASSWORD` unset, every request is the local owner. Set `APP_PASSWORD` 
 Add at least one model before you chat. You can use the **Settings → Models** screen, or seed a provider from `.env`:
 
 ```dotenv
-MODEL_BASE_URL=https://api.river.ai/v1
+MODEL_PROVIDER_ID=openrouter
+MODEL_PROVIDER_NAME=OpenRouter
+MODEL_BASE_URL=https://openrouter.ai/api/v1
 MODEL_API_KEY=your-key
 MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1017
-MODEL_NAME=DeepSeek V4.1 Flash
 ```
 
-`MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_ID` must all be set. Seeding happens only while the app has no provider. After that, the Models screen is authoritative.
+`MODEL_BASE_URL` and `MODEL_API_KEY` are required. On first start PiKo fetches `<MODEL_BASE_URL>/models` and seeds every model it finds. `MODEL_ID` is optional: the first catalog model becomes the default unless you name one. `MODEL_PROVIDER_ID` is `openrouter` or a custom id such as `custom`; `MODEL_PROVIDER_NAME` is the display name. Seeding happens only while the app has no provider. After that, the Models screen is authoritative.
 
 `npm run dev` runs the server with Vite in middleware mode. Client edits hot-reload. Server edits restart the process.
 
@@ -115,7 +116,7 @@ curl -fsSL https://raw.githubusercontent.com/K4nes/PiKo/main/scripts/install.sh 
 1. Debian packages, Node.js 24 LTS when needed, `bubblewrap`, and Tailscale.
 2. A `piko` system user and `/var/lib/piko` owned by it.
 3. Private HTTPS with `tailscale serve`. Setup connects Tailscale, prints the MagicDNS URL, and explains how to enable HTTPS certificates when the tailnet has none.
-4. `/var/lib/piko/.env` (mode 0600): `HOST=127.0.0.1`, `PORT=8787`, an optional `APP_PASSWORD`, a stable encryption secret, and an optional first model provider.
+4. `/var/lib/piko/.env` (mode 0600): `HOST=127.0.0.1`, `PORT=8787`, an optional `APP_PASSWORD`, a stable encryption secret, and an optional first model provider. Setup offers OpenRouter or a custom OpenAI-compatible endpoint, fetches `<base URL>/models`, and records the chosen default model. Re-running setup asks whether to keep that provider, so it stays reconfigurable.
 5. `/etc/systemd/system/piko.service`, running as `piko` with `Restart=always`. It never runs as root and does not restrict `bubblewrap` user namespaces.
 
 ### Daily commands
@@ -147,16 +148,17 @@ A task can visit each agent once. There is no numeric handoff limit.
 
 ## Models and providers
 
-Open **Settings → Models** to configure a provider.
+Open **Settings → Models** to configure providers. OpenRouter is built in. You can add any number of named custom OpenAI-compatible providers; each one gets its own card, catalog, refresh, and delete controls.
 
-1. Choose **OpenRouter** or **Custom**.
-2. For Custom, set:
+1. Choose the built-in **OpenRouter** provider, or add a **Custom** provider.
+2. For a custom provider, set:
    - **Provider name**: shown beside this provider's models. Defaults to `Custom`.
    - **Base URL**: an OpenAI-compatible endpoint such as `https://api.example.com/v1`.
    - **API key**.
 3. Choose **Test connection** to check the endpoint without saving.
-4. Choose **Save only** to encrypt and store the key, save the provider name and URL, and fetch the provider catalog.
+4. Save the provider to encrypt and store the key, then fetch the catalog from `<base URL>/models`.
 5. Select the default chat model. An agent can override it in its Profile settings.
+6. Refresh a provider to re-read its catalog, or delete a custom provider. Deleting one clears agent overrides and the default model when they point at it.
 
 OpenRouter uses `https://openrouter.ai/api/v1`. A custom provider must expose `GET /models` and the OpenAI-compatible chat API.
 
@@ -175,11 +177,13 @@ Copy `.env.example` to `.env` for local work.
 | `DATA_DIR` | `./data` | Directory for databases, workspaces, and `secret.key`. |
 | `HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `APP_PASSWORD`. |
 | `PORT` | `8787` | HTTP port. |
-| `MODEL_BASE_URL` | unset | OpenAI-compatible base URL for the first provider. |
+| `MODEL_PROVIDER_ID` | inferred | Provider id for the first-run seed: `openrouter` or a custom id such as `custom`. |
+| `MODEL_PROVIDER_NAME` | inferred | Display name for the first-run provider. |
+| `MODEL_BASE_URL` | unset | OpenAI-compatible base URL for the first provider. `<MODEL_BASE_URL>/models` is fetched on first start. |
 | `MODEL_API_KEY` | unset | Key for that provider. Falls back to `OPENROUTER_API_KEY`. |
 | `OPENROUTER_API_KEY` | unset | Alternative key source for the first-run provider. |
-| `MODEL_ID` | unset | Model id. |
-| `MODEL_NAME` | `MODEL_ID` | Display name for that model. |
+| `MODEL_ID` | first catalog model | Optional default model id. |
+| `MODEL_NAME` | `MODEL_ID` | Display name when the seed falls back to a single model. |
 | `ALLOW_INSECURE_DEV` | unset | Test hosts only: allow a non-loopback `HOST` without a password. |
 | `PIKO_ALLOW_UNSANDBOXED_BASH` | unset | Test hosts only: skip `bubblewrap` for agent bash. |
 
@@ -296,7 +300,7 @@ Pi Durable owns the execution path. PiKo owns the roster, memory, tasks, setting
 ## Troubleshooting
 
 - **Port already in use:** `PORT=5174 npm run dev`, or stop the process with `lsof -i :5173`.
-- **Model error:** open Settings → Models, use **Test connection**, then **Save only**, and set a default model.
+- **Model error:** open Settings → Models, use **Test connection**, then **Save & sync** (or **Save provider** for a new custom provider), and set a default model.
 - **Agent bash fails immediately:** install `bubblewrap`. Use `PIKO_ALLOW_UNSANDBOXED_BASH=1` only in an isolated test environment.
-- **Tests cannot call the model:** check `MODEL_API_KEY` or `OPENROUTER_API_KEY`, plus `MODEL_BASE_URL` and `MODEL_ID`, in `.env`.
+- **Tests cannot call the model:** check `MODEL_API_KEY` or `OPENROUTER_API_KEY`, plus `MODEL_BASE_URL` and the optional `MODEL_ID`, in `.env`.
 - **Password reset:** changing `APP_PASSWORD` invalidates old sessions. Provider keys stay readable while `KEY_ENCRYPTION_SECRET` or `secret.key` is unchanged.

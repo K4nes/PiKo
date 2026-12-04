@@ -77,10 +77,13 @@ export type Task = {
   updatedAt: number;
 };
 
+export type BuiltinProviderId = "openrouter";
+
 export type Provider = {
-  id: "openrouter" | "custom";
+  id: string;
   name: string;
   baseUrl: string;
+  builtin: boolean;
   hasKey: boolean;
   connected: boolean;
   updatedAt: number | null;

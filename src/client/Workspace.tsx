@@ -702,17 +702,37 @@ function AgentsSheet({
           />
         ))}
       </div>
-      <div className="border-t border-border p-3">
+      <div className="space-y-2 border-t border-border p-3">
+        <Button
+          className="w-full justify-center gap-1.5"
+          onClick={() => {
+            onOpenChange(false);
+            window.location.assign("/settings");
+          }}
+        >
+          <SettingsIcon aria-hidden="true" className="size-3.5" />
+          Settings
+        </Button>
         <Button
           variant="outline"
-          className="w-full"
+          className="w-full justify-center gap-1.5"
           onClick={() => {
             onOpenChange(false);
             onNew();
           }}
         >
-          <Plus className="size-3.5" /> New agent
+          <Plus aria-hidden="true" className="size-3.5" /> New agent
         </Button>
+        <div className="flex items-center gap-2 px-1 pt-1">
+          <UserAvatar name={state.user.name} size={28} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium text-foreground">{state.user.name}</span>
+            <span className="block truncate text-[11px] text-muted-foreground">{state.user.email}</span>
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </div>
       </div>
     </Drawer>
   );
@@ -1017,21 +1037,29 @@ export default function Workspace() {
           <Button variant="ghost" size="icon" aria-label="Agents" onClick={() => setAgentsOpen(true)}>
             <Menu className="size-4" />
           </Button>
-          <span className="grid size-6 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">π</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">π</span>
           <span className="truncate text-sm font-semibold">{brandName}</span>
         </div>
         <div className="ml-1 flex min-w-0 items-center gap-1.5">
           {!activeAgent.lead ? (
             <>
-              <span className="size-1.5 rounded-full bg-success" />
+              <span className="size-1.5 shrink-0 rounded-full bg-success" />
               <span className="truncate text-xs font-medium text-muted-foreground">{activeAgent.name}</span>
             </>
           ) : null}
-          <span className="rounded-full bg-accent px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent-foreground">
+          <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent-foreground">
             {activeAgent.lead ? "Lead" : "Agent"}
           </span>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="PiKo settings"
+            onClick={() => window.location.assign("/settings")}
+          >
+            <SettingsIcon className="size-4" />
+          </Button>
           <Button variant="ghost" size="icon" aria-label="Bot settings" onClick={() => setBotSettingsOpen(true)}>
             <Bot className="size-4" />
           </Button>

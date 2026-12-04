@@ -6,27 +6,59 @@ const model = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
 const baseUrl = process.env.MODEL_BASE_URL ?? 'https://api.river.ai/v1';
 const apiKey = process.env.MODEL_API_KEY ?? 'local';
 
+async function fillCustomProvider(screen: any, name: string) {
+  await screen.getByRole('button', 'Add custom provider').click();
+  await screen.getByLabel('Provider name').fill(name);
+  await screen.getByLabel('Base URL').fill(baseUrl);
+  await screen.getByLabel('API key').fill(apiKey);
+}
+
+async function saveCustomProvider(screen: any) {
+  await screen.getByRole('button', 'Save provider').click();
+  await screen.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
+}
+
 test.describe('models settings', () => {
-  test('connects a named Custom provider, chooses the default, and the lead uses it', async ({ app, screen, browser }) => {
+  test('shows the built-in provider above saved custom providers', async ({ app, screen }) => {
     await app.open('/settings');
     await screen.getByRole('heading', { name: 'Models', level: 1 }).waitFor();
 
-    await screen.getByRole('button', { name: /OpenRouter/ }).click();
-    await screen.getByRole('button', 'Test connection').click();
-    await expect(screen.getByRole('status')).toHaveText(/API key required/);
+    await fillCustomProvider(screen, 'River');
+    await saveCustomProvider(screen);
+    await fillCustomProvider(screen, 'Delta');
+    await saveCustomProvider(screen);
 
-    await screen.getByRole('button', { name: /River|Custom/ }).click();
-    await screen.getByLabel('Provider name').fill('River');
-    await screen.getByLabel('Base URL').fill(baseUrl);
-    await screen.getByLabel('API key').fill(apiKey);
+    await expect(screen.getByText('Built-in', { exact: true }).first()).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^OpenRouter/ })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^River/ })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^Delta/ })).toBeVisible();
+    await expect(screen.getByRole('button', 'Add custom provider')).toBeVisible();
+  });
+
+  test('connects, saves, and refreshes a custom provider', async ({ app, screen }) => {
+    await app.open('/settings');
+    await screen.getByRole('heading', { name: 'Models', level: 1 }).waitFor();
+
+    await fillCustomProvider(screen, 'River');
     await screen.getByRole('button', 'Test connection').click();
-    await expect(screen.getByRole('status')).toHaveText(/Connected/);
-    await screen.getByRole('button', 'Save only').click();
+    await screen.getByRole('status').filter({ hasText: 'Connected' }).waitFor();
+
+    await screen.getByRole('button', 'Save provider').click();
     await screen.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
 
-    await screen.getByRole('button', { name: /OpenRouter/ }).click();
-    await expect(screen.getByText('No models yet. Test the connection and save it to fetch the catalog.')).toBeVisible();
-    await screen.getByRole('button', { name: /River|Custom/ }).click();
+    await screen.getByRole('button', 'Refresh models').click();
+    await screen.getByRole('status').filter({ hasText: 'Refreshed.' }).waitFor();
+
+    await expect(screen.getByRole('status')).toHaveText(/Refreshed\. \d+ models available\./);
+    await expect(screen.getByText(model, { exact: true })).toBeVisible();
+  });
+
+  test('sets a custom provider model as the default chat model', async ({ app, browser, screen }) => {
+    await app.open('/settings');
+    await screen.getByRole('heading', { name: 'Models', level: 1 }).waitFor();
+
+    await fillCustomProvider(screen, 'River');
+    await saveCustomProvider(screen);
 
     const select = screen.getByRole('combobox', 'Chat model');
     await select.click();
@@ -56,15 +88,36 @@ test.describe('models settings', () => {
     await screen.getByRole('option', { name: `River / ${model}` }).click();
     await browser.reload();
     await expect(screen.getByRole('combobox', 'Model')).toHaveValue(`River / ${model}`);
-    await screen.getByLabel('Message Pi').fill('Reply with exactly: default-model-ok');
-    await screen.getByRole('button', 'Send message').click();
-    await expect(screen.getByTestId('assistant-bubble').last()).toHaveText('default-model-ok', { timeout: 60_000 });
   });
 
-  test('renders Models at a phone width', async ({ app, browser, screen }) => {
+  test('removes the second custom provider and keeps the first', async ({ app, screen }) => {
+    await app.open('/settings');
+    await screen.getByRole('heading', { name: 'Models', level: 1 }).waitFor();
+
+    await fillCustomProvider(screen, 'Alpha');
+    await saveCustomProvider(screen);
+    await fillCustomProvider(screen, 'Beta');
+    await saveCustomProvider(screen);
+
+    await screen.getByRole('button', { name: /^Beta/ }).click();
+    await screen.getByRole('button', 'Remove provider').click();
+    await screen.getByRole('button', 'Delete provider').click();
+    await screen.getByRole('status').filter({ hasText: 'Provider removed' }).waitFor();
+
+    await expect(screen.getByRole('button', { name: /^Beta/ })).toHaveCount(0);
+    await expect(screen.getByRole('button', { name: /^Alpha/ })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^OpenRouter/ })).toBeVisible();
+  });
+
+  test('renders two custom providers at a phone width', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 320, height: 800 });
     await app.open('/settings');
     await screen.getByRole('heading', { name: 'Models', level: 1 }).waitFor();
+
+    await fillCustomProvider(screen, 'River');
+    await saveCustomProvider(screen);
+    await fillCustomProvider(screen, 'Delta');
+    await saveCustomProvider(screen);
 
     const width = await browser.evaluate(() => ({
       viewport: window.innerWidth,

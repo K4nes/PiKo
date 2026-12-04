@@ -14,6 +14,7 @@ import type {
 } from "../shared/types.ts";
 import { AVATARS, FACE_SHAPES, randomAppearance } from "../shared/appearance.ts";
 import { modelCapabilities } from "../shared/model-capabilities.ts";
+import { getBuiltinProvider, isBuiltinProvider } from "./providers.ts";
 
 export type AgentRow = {
   id: string;
@@ -786,7 +787,7 @@ export class AppDatabase {
       this.#run("DELETE FROM models WHERE provider_id = ?", id);
       for (const model of models) {
         this.#run(
-          "INSERT INTO models (provider_id, model_id, name, context_window, reasoning, efforts) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO models (provider_id, model_id, name, context_window, reasoning, efforts) VALUES (?, ?, ?, ?, ?, ?)",
           id,
           model.id,
           model.name,
@@ -802,11 +803,30 @@ export class AppDatabase {
     }
   }
 
+  deleteProvider(id: string): void {
+    this.db.exec("BEGIN");
+    try {
+      const settings = this.settings();
+      this.#run("DELETE FROM models WHERE provider_id = ?", id);
+      this.#run("DELETE FROM providers WHERE id = ?", id);
+      this.#run("UPDATE agents SET model_provider = NULL, model_id = NULL WHERE model_provider = ?", id);
+      if (settings.models.defaultProvider === id) {
+        this.saveSetting("models", { defaultProvider: null, defaultModel: null });
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   providerFromRow(row: ProviderRow): Provider {
+    const builtin = getBuiltinProvider(row.id);
     return {
-      id: row.id as Provider["id"],
-      name: row.id === "openrouter" ? "OpenRouter" : row.name.trim() || "Custom",
+      id: row.id,
+      name: builtin ? builtin.name : row.name.trim() || "Custom",
       baseUrl: row.base_url,
+      builtin: isBuiltinProvider(row.id),
       hasKey: row.sealed_key.length > 0,
       connected: row.sealed_key.length > 0,
       updatedAt: row.updated_at,

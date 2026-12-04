@@ -4,6 +4,7 @@ Operational guide for a native Debian or Ubuntu VPS. PiKo runs as one systemd se
 
 - [Install from a private repository](#install-from-a-private-repository)
 - [Install from a local tarball](#install-from-a-local-tarball)
+- [Model provider setup](#model-provider-setup)
 - [Tailscale HTTPS](#tailscale-https)
 - [Tailscale ACL](#tailscale-acl)
 - [Ubuntu 24.04 and bubblewrap](#ubuntu-2404-and-bubblewrap)
@@ -61,7 +62,7 @@ Saving the script first keeps your terminal attached to `sudo` so `piko setup` c
 4. Verifies the `.sha256` checksum when the release has one.
 5. Installs into `/opt/piko/releases/v<version>`, links `/opt/piko/current`, and links `/usr/local/bin/piko`.
 6. Creates the `piko` system user and `/var/lib/piko`.
-7. Runs `piko setup`.
+7. Runs `piko setup`. When stdin is not an interactive terminal, the installer stops and prints `Finish setup in an interactive terminal: sudo piko setup`.
 
 ## Install from a local tarball
 
@@ -79,6 +80,17 @@ sudo PIKO_TARBALL=/root/piko.tar.gz bash scripts/install.sh
 ```
 
 `PIKO_TARBALL` accepts a local path or a direct URL. Set `PIKO_SKIP_SETUP=1` to install without the wizard, then run `sudo piko setup` later.
+
+## Model provider setup
+
+Step 5 of `piko setup` configures an optional model provider:
+
+- `1) OpenRouter` uses the built-in `https://openrouter.ai/api/v1`.
+- `2) Custom OpenAI-compatible endpoint` asks for a provider name and a base URL.
+
+Setup fetches `<base URL>/models`, lists up to 12 models, and asks for the default model; pressing Enter picks the first. Every fetched model is seeded, so setup no longer forces a hand-typed model id. If the catalog cannot be read, setup falls back to asking for a model id.
+
+Setup writes `MODEL_PROVIDER_ID`, `MODEL_PROVIDER_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_ID` to `/var/lib/piko/.env`. On first start the server seeds the whole catalog. Seeding is skipped once a provider exists in **Settings → Models**. Re-running setup asks `Keep existing model provider? (Y/n)` so an existing provider stays reconfigurable.
 
 ## Tailscale HTTPS
 
@@ -209,6 +221,7 @@ Uninstall stops and disables `piko.service`, removes the unit file, clears the S
 | Symptom | Check |
 | --- | --- |
 | `piko status` shows no health response | `piko logs`, then `journalctl -u piko -n 100` |
+| Setup stops at 4/6 Configuration | stdin is closed or detached. Run `sudo piko setup` in an interactive terminal; do not pipe install output into `sudo`. |
 | HTTPS URL does not load | `tailscale serve status`; enable HTTPS Certificates in the admin console |
 | `tailscale serve` fails | An existing route may own :443; inspect with `tailscale serve status` |
 | `bubblewrap cannot run` | Ubuntu 24.04 AppArmor profile (above), then `piko doctor` |
@@ -217,4 +230,4 @@ Uninstall stops and disables `piko.service`, removes the unit file, clears the S
 | Forgot the password | Re-run `sudo piko setup`; blank keeps the current one, `none` disables the login screen |
 | Lost `KEY_ENCRYPTION_SECRET` | Provider keys are unreadable; re-enter them in **Settings → Models** |
 
-Re-running `piko setup` preserves existing values and the encryption secret.
+Re-running `piko setup` preserves existing values and the encryption secret. If `.env` already has a model provider, setup asks whether to keep it instead of skipping the step.

@@ -1,6 +1,6 @@
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { AppState, Provider } from "../shared/types";
+import type { AppState, BuiltinProviderId, Provider } from "../shared/types";
 import { MemoryIndex } from "./Memory";
 import { ModelCombobox } from "@/components/agents/model-combobox";
 import {
@@ -16,23 +16,32 @@ import {
 import { Switch } from "@/components/motion/switch";
 import { Button } from "@/components/motion/button";
 import { Input } from "@/components/motion/input";
-import { applyAppearance, updateAppearance, updateGeneralSettings } from "./api";
 import {
+  applyAppearance,
+  createProvider,
+  deleteProvider,
   getState,
+  refreshProvider,
   saveDefaultModel,
   saveProvider,
   signOut,
+  testNewProvider,
   testProvider,
   Unauthorized,
+  updateAppearance,
+  updateGeneralSettings,
 } from "./api";
 import { providerLabel } from "./providerLabel";
 
-type ProviderId = "openrouter" | "custom";
-
-const PROVIDERS: { id: ProviderId; name: string }[] = [
-  { id: "openrouter", name: "OpenRouter" },
-  { id: "custom", name: "Custom" },
+const BUILTIN_PROVIDERS: { id: BuiltinProviderId; name: string; baseUrl: string }[] = [
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
 ];
+
+const NEW_PROVIDER_ID = "__new__";
+
+function isBuiltinProvider(id: string): boolean {
+  return BUILTIN_PROVIDERS.some((item) => item.id === id);
+}
 
 function context(value: number | null): string {
   if (!value) return "";
@@ -355,12 +364,13 @@ function AppearanceSettings({ state, onSaved }: { state: AppState; onSaved: () =
 
 export default function Settings() {
   const [state, setState] = useState<AppState | null>(null);
-  const [selected, setSelected] = useState<ProviderId>("openrouter");
+  const [selected, setSelected] = useState<string>(BUILTIN_PROVIDERS[0]!.id);
   const [providerName, setProviderName] = useState("OpenRouter");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
   const [view, setView] = useState<"general" | "models" | "appearance" | "memory">(
     window.location.pathname.endsWith("/memory")
@@ -393,17 +403,34 @@ export default function Settings() {
   }, []);
 
   const provider: Provider | undefined = state?.providers.find((item) => item.id === selected);
-  useEffect(() => {
-    setProviderName(selected === "openrouter" ? "OpenRouter" : (provider?.name ?? "Custom"));
-  }, [selected, provider?.name]);
-  useEffect(() => {
+  const builtin = BUILTIN_PROVIDERS.find((item) => item.id === selected);
+  const customProviders = (state?.providers ?? []).filter((item) => !isBuiltinProvider(item.id));
+  const isNew = selected === NEW_PROVIDER_ID;
+  const isCustom = !builtin;
+  const canRemove = isCustom && !isNew && Boolean(provider);
+
+  function selectProvider(id: string) {
+    if (busy) return;
+    setSelected(id);
     setKey("");
     setMessage(null);
-    setBaseUrl(
-      selected === "openrouter"
-        ? "https://openrouter.ai/api/v1"
-        : (state?.providers.find((item) => item.id === "custom")?.baseUrl ?? ""),
-    );
+    setConfirmDelete(false);
+  }
+
+  useEffect(() => {
+    if (builtin) {
+      setProviderName(builtin.name);
+      setBaseUrl(builtin.baseUrl);
+      return;
+    }
+    if (selected === NEW_PROVIDER_ID) {
+      setProviderName("");
+      setBaseUrl("");
+      return;
+    }
+    const saved = state?.providers.find((item) => item.id === selected);
+    setProviderName(saved?.name ?? "");
+    setBaseUrl(saved?.baseUrl ?? "");
   }, [selected]);
 
   const selectedModel = state?.settings.models.defaultProvider && state.settings.models.defaultModel
@@ -419,13 +446,20 @@ export default function Settings() {
     setBusy(true);
     setMessage({ tone: "info", text: "Testing connection…" });
     try {
-      const result = await testProvider(selected, {
-        baseUrl: selected === "custom" ? baseUrl : undefined,
-        key,
-      });
+      const result = isNew
+        ? await testNewProvider({ baseUrl: baseUrl.trim(), key: key.trim() })
+        : await testProvider(selected, {
+            baseUrl: isCustom ? baseUrl.trim() : undefined,
+            key: key.trim() || undefined,
+          });
       setMessage(
         result.ok
-          ? { tone: "ok", text: "Connected. The key works." }
+          ? {
+              tone: "ok",
+              text: typeof result.count === "number"
+                ? `Connected. ${result.count} models found.`
+                : "Connected. The key works.",
+            }
           : { tone: "error", text: result.error ?? "Connection failed." },
       );
     } catch (caught) {
@@ -437,18 +471,65 @@ export default function Settings() {
 
   async function saveConnection() {
     setBusy(true);
-    setMessage({ tone: "info", text: "Saving provider…" });
+    setMessage({ tone: "info", text: isNew ? "Creating provider…" : "Saving provider…" });
     try {
+      if (isNew) {
+        const result = await createProvider({
+          name: providerName.trim(),
+          baseUrl: baseUrl.trim(),
+          key,
+        });
+        await load();
+        setSelected(result.provider.id);
+        setKey("");
+        setMessage({ tone: "ok", text: `Saved. ${result.models.length} models available.` });
+        return;
+      }
       const result = await saveProvider(selected, {
-        name: selected === "custom" ? providerName : undefined,
-        baseUrl: selected === "custom" ? baseUrl : undefined,
-        key,
+        name: isCustom ? providerName.trim() : undefined,
+        baseUrl: isCustom ? baseUrl.trim() : undefined,
+        key: key.trim() || undefined,
       });
       await load();
+      setProviderName(result.provider.name);
+      setBaseUrl(result.provider.baseUrl);
       setKey("");
       setMessage({ tone: "ok", text: `Saved. ${result.models.length} models available.` });
     } catch (caught) {
       setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Save failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshModels() {
+    if (!provider) return;
+    setBusy(true);
+    setMessage({ tone: "info", text: "Refreshing models…" });
+    try {
+      const result = await refreshProvider(provider.id);
+      await load();
+      setMessage({ tone: "ok", text: `Refreshed. ${result.models.length} models available.` });
+    } catch (caught) {
+      setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Refresh failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeProvider() {
+    if (!provider || isBuiltinProvider(provider.id)) return;
+    setBusy(true);
+    setMessage({ tone: "info", text: "Removing provider…" });
+    try {
+      await deleteProvider(provider.id);
+      setConfirmDelete(false);
+      await load();
+      setSelected(BUILTIN_PROVIDERS[0]!.id);
+      setKey("");
+      setMessage({ tone: "ok", text: "Provider removed." });
+    } catch (caught) {
+      setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Remove failed." });
     } finally {
       setBusy(false);
     }
@@ -623,34 +704,71 @@ export default function Settings() {
           ) : (
           <div className="settings-content">
             <aside className="provider-list" aria-label="Providers">
-              <div className="provider-label">Providers</div>
-              {PROVIDERS.map((item) => {
-                const saved = state.providers.find((entry) => entry.id === item.id);
-                const connected = saved?.connected;
-                return (
+              <div className="provider-group">
+                <div className="provider-label">Built-in</div>
+                {BUILTIN_PROVIDERS.map((item) => {
+                  const saved = state.providers.find((entry) => entry.id === item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="provider-row"
+                      disabled={busy}
+                      data-selected={selected === item.id ? "yes" : "no"}
+                      onClick={() => selectProvider(item.id)}
+                    >
+                      <span className="provider-dot" data-on={saved?.connected ? "yes" : "no"} />
+                      <span className="provider-name">{saved?.name ?? item.name}</span>
+                      <span className={saved?.connected ? "provider-tag" : "provider-state"}>
+                        {saved?.connected ? "Connected" : "Not set"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="provider-group">
+                <div className="provider-label">Custom</div>
+                {customProviders.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     className="provider-row"
+                    disabled={busy}
                     data-selected={selected === item.id ? "yes" : "no"}
-                    onClick={() => setSelected(item.id)}
+                    onClick={() => selectProvider(item.id)}
                   >
-                    <span className="provider-dot" data-on={connected ? "yes" : "no"} />
-                    <span className="provider-name">{item.id === "custom" ? saved?.name ?? item.name : item.name}</span>
-                    <span className={connected ? "provider-tag" : "provider-state"}>
-                      {connected ? "Connected" : "Not set"}
+                    <span className="provider-dot" data-on={item.connected ? "yes" : "no"} />
+                    <span className="provider-name">{item.name || item.id}</span>
+                    <span className={item.connected ? "provider-tag" : "provider-state"}>
+                      {item.connected ? "Connected" : "Not set"}
                     </span>
                   </button>
-                );
-              })}
+                ))}
+                <button
+                  type="button"
+                  className="provider-add"
+                  disabled={busy}
+                  data-selected={isNew ? "yes" : "no"}
+                  onClick={() => selectProvider(NEW_PROVIDER_ID)}
+                >
+                  <Plus aria-hidden="true" className="size-3.5" />
+                  <span>Add custom provider</span>
+                </button>
+              </div>
             </aside>
             <div className="provider-detail">
+              <div className="provider-heading">
+                <h2>{isNew ? "New custom provider" : (builtin?.name ?? provider?.name ?? "Provider")}</h2>
+                <span className="section-count">{builtin ? "Built-in" : "Custom"}</span>
+              </div>
               <section className="settings-section">
                 <div className="section-head">
                   <h2>Connection</h2>
-                  <span className="section-count">{provider?.connected ? "Connected" : "Not connected"}</span>
+                  <span className="section-count">
+                    {isNew ? "Not saved" : provider?.connected ? "Connected" : "Not connected"}
+                  </span>
                 </div>
-                {selected === "custom" ? (
+                {isCustom ? (
                   <div className="settings-row">
                     <div className="row-copy">
                       <div className="row-title">Provider name</div>
@@ -689,13 +807,13 @@ export default function Settings() {
                   <div className="row-copy">
                     <div className="row-title">Base URL</div>
                     <div className="row-help">
-                      {selected === "openrouter"
-                        ? "OpenRouter's OpenAI-compatible endpoint."
+                      {builtin
+                        ? `${builtin.name}'s OpenAI-compatible endpoint.`
                         : "Any OpenAI-compatible endpoint."}
                     </div>
                   </div>
-                  {selected === "openrouter" ? (
-                    <span className="url-pill">https://openrouter.ai/api/v1</span>
+                  {builtin ? (
+                    <span className="url-pill">{builtin.baseUrl}</span>
                   ) : (
                     <input
                       className="settings-input url-input"
@@ -711,7 +829,7 @@ export default function Settings() {
                     Test connection
                   </button>
                   <button type="button" className="btn-primary" disabled={busy} onClick={() => void saveConnection()}>
-                    Save only
+                    {isNew ? "Save provider" : "Save & sync"}
                   </button>
                   {message ? (
                     <span className="form-message" data-tone={message.tone} role="status">
@@ -719,16 +837,65 @@ export default function Settings() {
                     </span>
                   ) : null}
                 </div>
+                {canRemove ? (
+                  <div className="settings-row">
+                    <div className="row-copy">
+                      <div className="row-title">Remove provider</div>
+                      <div className="row-help">Deletes the saved key and model catalog for this provider.</div>
+                    </div>
+                    {confirmDelete ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={busy}
+                          onClick={() => setConfirmDelete(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={busy}
+                          onClick={() => void removeProvider()}
+                        >
+                          Delete provider
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={busy}
+                        onClick={() => setConfirmDelete(true)}
+                      >
+                        Remove provider
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </section>
 
               <section className="settings-section">
                 <div className="section-head">
                   <h2>Models</h2>
-                  <span className="section-count">{models.length} available</span>
+                  <div className="section-head-actions">
+                    <span className="section-count">{models.length} available</span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={busy || !provider?.hasKey}
+                      onClick={() => void refreshModels()}
+                    >
+                      Refresh models
+                    </button>
+                  </div>
                 </div>
                 {models.length === 0 ? (
                   <div className="empty-section">
-                    No models yet. Test the connection and save it to fetch the catalog.
+                    {isNew
+                      ? "Save this provider to fetch its model catalog."
+                      : "No models yet. Test the connection and save it to fetch the catalog."}
                   </div>
                 ) : (
                   <div className="model-list">
@@ -761,7 +928,7 @@ export default function Settings() {
                     }))}
                     ariaLabel="Chat model"
                     placeholder="Search models"
-                    className="w-64 shrink-0"
+                    className="w-full sm:w-64 shrink-0"
                     triggerClassName="h-9 px-3"
                     inputClassName="h-9 !text-xs"
                   />

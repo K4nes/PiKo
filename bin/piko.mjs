@@ -18,7 +18,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -320,28 +319,67 @@ function printAppArmorGuidance() {
   note("  sudo systemctl reload apparmor");
 }
 
+async function flushOutput() {
+  if (!process.stdout.writableLength) return;
+  await new Promise((resolveFlush) => process.stdout.write("", resolveFlush));
+}
+
 async function readHiddenRaw(input) {
   const stdin = input;
+  if (stdin.destroyed || stdin.readableEnded) return null;
   let value = "";
   const wasRaw = Boolean(stdin.isRaw);
-  stdin.setRawMode?.(true);
+  try {
+    stdin.setRawMode?.(true);
+  } catch {
+    return null;
+  }
   stdin.resume();
   return await new Promise((resolvePromise) => {
+    let done = false;
     const finish = (result) => {
+      if (done) return;
+      done = true;
       stdin.removeListener("data", onData);
-      stdin.setRawMode?.(wasRaw);
+      stdin.removeListener("end", onEnd);
+      stdin.removeListener("close", onEnd);
+      stdin.removeListener("error", onEnd);
+      try {
+        stdin.setRawMode?.(wasRaw);
+      } catch {
+        // The stream may have closed while the key was typed.
+      }
       stdin.pause();
       process.stdout.write("\n");
       resolvePromise(result);
     };
+    const onEnd = () => finish(null);
+    let escapeState = "";
     const onData = (chunk) => {
       const text = chunk.toString("utf8");
       for (const char of text) {
+        if (escapeState === "csi") {
+          if (char >= "@" && char <= "~") escapeState = "";
+          continue;
+        }
+        if (escapeState === "esc") {
+          if (char === "[") {
+            escapeState = "csi";
+            continue;
+          }
+          escapeState = "";
+          if (char < " ") continue;
+        }
+        if (char === "\u001b") {
+          escapeState = "esc";
+          continue;
+        }
         if (char === "\r" || char === "\n") return finish(value);
         if (char === "\u0003") {
           finish("");
           process.exit(130);
         }
+        if (char === "\u0004") return finish(null);
         if (char === "\u007f" || char === "\b") {
           value = value.slice(0, -1);
           continue;
@@ -351,22 +389,84 @@ async function readHiddenRaw(input) {
       }
     };
     stdin.on("data", onData);
+    stdin.once("end", onEnd);
+    stdin.once("close", onEnd);
+    stdin.once("error", onEnd);
   });
 }
 
+// Reads lines from a TTY or a pipe. End, close, and error all resolve pending reads as null,
+// so setup never waits forever on a detached stdin (the old 4/6 Configuration hang).
 class Prompter {
   constructor() {
-    this.rl = createInterface({ input: process.stdin, output: process.stdout });
+    this.input = process.stdin;
+    this.buffer = "";
+    this.lines = [];
+    this.waiters = [];
+    this.ended = false;
+    this.listening = false;
+    this.handleData = (chunk) => this.push(String(chunk));
+    this.handleEnd = () => this.finish();
+    this.input.on("error", this.handleEnd);
+    this.attach();
+  }
+
+  attach() {
+    if (this.listening) return;
+    this.listening = true;
+    this.input.on("data", this.handleData);
+    this.input.once("end", this.handleEnd);
+    this.input.once("close", this.handleEnd);
+    this.input.resume();
+  }
+
+  detach() {
+    if (!this.listening) return;
+    this.listening = false;
+    this.input.off("data", this.handleData);
+    this.input.off("end", this.handleEnd);
+    this.input.off("close", this.handleEnd);
+  }
+
+  push(chunk) {
+    this.buffer += chunk;
+    let index = this.buffer.indexOf("\n");
+    while (index >= 0) {
+      const line = this.buffer.slice(0, index).replace(/\r$/, "");
+      this.buffer = this.buffer.slice(index + 1);
+      this.deliver(line);
+      index = this.buffer.indexOf("\n");
+    }
+  }
+
+  deliver(line) {
+    const waiter = this.waiters.shift();
+    if (waiter) waiter(line);
+    else this.lines.push(line);
+  }
+
+  finish() {
+    if (this.ended) return;
+    this.ended = true;
+    if (this.buffer.trim()) {
+      this.deliver(this.buffer);
+      this.buffer = "";
+    }
+    while (this.waiters.length) this.waiters.shift()(null);
+  }
+
+  async readLine() {
+    if (this.lines.length) return this.lines.shift();
+    if (this.ended || this.input.readableEnded || this.input.destroyed) return null;
+    this.attach();
+    return await new Promise((resolveLine) => this.waiters.push(resolveLine));
   }
 
   async ask(label, fallback = "") {
     const hint = fallback ? dim(` [${fallback}]`) : "";
-    let answer;
-    try {
-      answer = await this.rl.question(`  ${label}${hint}: `);
-    } catch {
-      die("Input closed. Run `piko setup` in an interactive terminal.");
-    }
+    process.stdout.write(`  ${label}${hint}: `);
+    const answer = await this.readLine();
+    if (answer === null) die("Input closed. Finish setup in an interactive terminal: sudo piko setup");
     const trimmed = answer.trim();
     return trimmed === "" ? fallback : trimmed;
   }
@@ -378,19 +478,22 @@ class Prompter {
   }
 
   async askSecret(label) {
-    if (!process.stdin.isTTY) {
+    if (!this.input.isTTY) {
       warn("stdin is not a TTY; the value will be visible.");
       return await this.ask(label, "");
     }
-    this.rl.pause();
     process.stdout.write(`  ${label}${dim(" (hidden)")}: `);
-    const value = await readHiddenRaw(process.stdin);
-    this.rl.resume();
+    await flushOutput();
+    this.detach();
+    const value = await readHiddenRaw(this.input);
+    if (value === null) die("Input closed. Finish setup in an interactive terminal: sudo piko setup");
     return value.trim();
   }
 
   close() {
-    this.rl.close();
+    this.detach();
+    this.input.off("error", this.handleEnd);
+    this.input.pause();
   }
 }
 
@@ -517,19 +620,114 @@ async function obtainTarball(source, destination, token) {
   writeFileSync(destination, readFileSync(local));
 }
 
+function providerModelIds(payload) {
+  const entries = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.models)
+        ? payload.models
+        : [];
+  const ids = [];
+  for (const entry of entries) {
+    const id = typeof entry === "string" ? entry : entry && typeof entry === "object" ? entry.id : null;
+    if (typeof id === "string" && id.trim() && !ids.includes(id.trim())) ids.push(id.trim());
+  }
+  return ids;
+}
+
 async function testProvider(baseUrl, apiKey) {
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/models`;
   try {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/models`, {
+    const response = await fetch(endpoint, {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: timeoutSignal(8_000),
     });
-    if (!response.ok) return { ok: false, detail: `HTTP ${response.status}` };
+    if (!response.ok) return { ok: false, models: [], detail: `HTTP ${response.status}` };
     const payload = await response.json().catch(() => null);
-    const count = Array.isArray(payload?.data) ? payload.data.length : 0;
-    return { ok: true, detail: count ? `${count} models` : "reachable" };
+    const models = providerModelIds(payload);
+    return { ok: true, models, detail: models.length ? `${models.length} models` : "reachable" };
   } catch (error) {
-    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+    return { ok: false, models: [], detail: error instanceof Error ? error.message : String(error) };
   }
+}
+
+async function configureModelProvider(prompter, existing, dataDir) {
+  console.log("  1) OpenRouter (https://openrouter.ai/api/v1)");
+  console.log("  2) Custom OpenAI-compatible endpoint");
+  const choice = await prompter.ask("Choose 1 or 2", "1");
+  let providerId = "openrouter";
+  let providerName = "OpenRouter";
+  let baseUrl = "https://openrouter.ai/api/v1";
+  if (choice === "2") {
+    const reuseCustom = existing.MODEL_PROVIDER_ID !== "openrouter";
+    const defaultName = reuseCustom ? (existing.MODEL_PROVIDER_NAME?.trim() || "Custom") : "Custom";
+    const defaultBase = reuseCustom ? (existing.MODEL_BASE_URL || "https://api.example.com/v1") : "https://api.example.com/v1";
+    providerName = (await prompter.ask("Provider name", defaultName))
+      .trim()
+      .slice(0, 40) || "Custom";
+    baseUrl = (await prompter.ask("Base URL", defaultBase)).trim().replace(/\/+$/, "");
+    let validUrl = false;
+    try {
+      const parsed = new URL(baseUrl);
+      validUrl = parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      validUrl = false;
+    }
+    if (!validUrl) {
+      warn("Base URL must be a valid http(s) URL; skipping the model seed.");
+      return null;
+    }
+    providerId = existing.MODEL_PROVIDER_ID?.startsWith("custom") ? existing.MODEL_PROVIDER_ID : "custom";
+  }
+  if (!baseUrl) {
+    warn("No base URL; skipping the model seed.");
+    return null;
+  }
+  const apiKey = await prompter.askSecret("API key");
+  if (!apiKey) {
+    warn("No API key; skipping the model seed.");
+    return null;
+  }
+  const probe = await testProvider(baseUrl, apiKey);
+  let modelId;
+  if (probe.ok && probe.models.length > 0) {
+    ok(`Provider reachable (${probe.models.length} models)`);
+    for (const [index, id] of probe.models.slice(0, 12).entries()) {
+      console.log(`  ${dim(`${index + 1})`)} ${id}`);
+    }
+    if (probe.models.length > 12) note(`... and ${probe.models.length - 12} more`);
+    const answer = await prompter.ask("Default model (number or ID)", "1");
+    const numeric = /^\d+$/.test(answer) ? Number.parseInt(answer, 10) : null;
+    if (numeric !== null && numeric >= 1 && numeric <= probe.models.length) modelId = probe.models[numeric - 1];
+    else if (probe.models.includes(answer)) modelId = answer;
+    if (!modelId) {
+      warn(`Unknown choice; using ${probe.models[0]}.`);
+      modelId = probe.models[0];
+    }
+    if (existsSync(join(dataDir, "app.sqlite"))) {
+      note("Existing database detected: .env seeds only when no provider exists yet. Use Settings → Models to update or refresh live providers.");
+    } else {
+      note(`All ${probe.models.length} models will be seeded when PiKo starts.`);
+    }
+  } else {
+    const detail = probe.ok ? "no models returned" : probe.detail;
+    warn(`Could not read ${baseUrl.replace(/\/+$/, "")}/models: ${detail}`);
+    modelId = await prompter.ask("Model ID", existing.MODEL_ID || "");
+    if (!modelId) {
+      warn("Incomplete provider details; skipping the model seed.");
+      return null;
+    }
+  }
+  ok(`Default model ${modelId}`);
+  return {
+    MODEL_PROVIDER_ID: providerId,
+    MODEL_PROVIDER_NAME: providerName,
+    MODEL_BASE_URL: baseUrl,
+    MODEL_API_KEY: apiKey,
+    MODEL_ID: modelId,
+    MODEL_NAME: undefined,
+  };
 }
 
 async function cmdServe(flags) {
@@ -648,25 +846,24 @@ async function cmdSetup(flags) {
 
     heading("5/6 Model provider (optional)");
     let model = {};
-    const hasModel = Boolean(existing.MODEL_BASE_URL && existing.MODEL_API_KEY && existing.MODEL_ID);
+    const clearedModel = {
+      MODEL_PROVIDER_ID: undefined,
+      MODEL_PROVIDER_NAME: undefined,
+      MODEL_BASE_URL: undefined,
+      MODEL_API_KEY: undefined,
+      OPENROUTER_API_KEY: undefined,
+      MODEL_ID: undefined,
+      MODEL_NAME: undefined,
+    };
+    const hasModel = Boolean(existing.MODEL_BASE_URL && (existing.MODEL_API_KEY || existing.OPENROUTER_API_KEY));
     if (hasModel) {
-      note("A provider is already configured; keeping it. Change it later in Settings → Models.");
-    } else if (await prompter.askYesNo("Configure a model provider now? (you can also do this later in Settings → Models)", false)) {
-      console.log("  1) OpenRouter (https://openrouter.ai/api/v1)");
-      console.log("  2) Custom OpenAI-compatible endpoint");
-      const choice = await prompter.ask("Choose 1 or 2", "1");
-      const baseUrl = choice === "2" ? await prompter.ask("Base URL", "https://api.example.com/v1") : "https://openrouter.ai/api/v1";
-      const apiKey = await prompter.askSecret("API key");
-      const modelId = await prompter.ask("Model ID", "");
-      if (!baseUrl || !apiKey || !modelId) {
-        warn("Incomplete provider details; skipping the model seed.");
+      if (await prompter.askYesNo("Keep existing model provider?", true)) {
+        note(`Keeping ${existing.MODEL_BASE_URL}. Change it later in Settings → Models.`);
       } else {
-        const probe = await testProvider(baseUrl, apiKey);
-        if (probe.ok) ok(`Provider reachable (${probe.detail})`);
-        else warn(`Could not reach ${baseUrl}/models: ${probe.detail}`);
-        model = { MODEL_BASE_URL: baseUrl, MODEL_API_KEY: apiKey, MODEL_ID: modelId };
-        ok(`Model ${modelId} will be seeded`);
+        model = (await configureModelProvider(prompter, existing, ctx.dataDir)) ?? clearedModel;
       }
+    } else if (await prompter.askYesNo("Configure a model provider now? (you can also do this later in Settings → Models)", false)) {
+      model = (await configureModelProvider(prompter, existing, ctx.dataDir)) ?? {};
     }
 
     const values = {

@@ -1,4 +1,4 @@
-import type { AppState, ReasoningLevel } from "../shared/types";
+import type { AppState, ModelInfo, Provider, ReasoningLevel } from "../shared/types";
 
 export class Unauthorized extends Error {}
 
@@ -36,11 +36,23 @@ async function jsonRequest<T>(url: string, init: RequestInit): Promise<T> {
   return body;
 }
 
+export type ProviderResult = { provider: Provider; models: ModelInfo[] };
+
+export function testNewProvider(
+  body: { baseUrl: string; key: string },
+): Promise<{ ok: boolean; count?: number; error?: string }> {
+  return jsonRequest("/api/providers/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function testProvider(
   id: string,
   body: { baseUrl?: string; key?: string },
-): Promise<{ ok: boolean; error?: string }> {
-  return jsonRequest(`/api/providers/${id}/test`, {
+): Promise<{ ok: boolean; count?: number; error?: string }> {
+  return jsonRequest(`/api/providers/${encodeURIComponent(id)}/test`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -50,12 +62,28 @@ export function testProvider(
 export function saveProvider(
   id: string,
   body: { name?: string; baseUrl?: string; key?: string },
-): Promise<{ provider: unknown; models: unknown[] }> {
-  return jsonRequest(`/api/providers/${id}`, {
+): Promise<ProviderResult> {
+  return jsonRequest(`/api/providers/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export function createProvider(body: { name: string; baseUrl: string; key: string }): Promise<ProviderResult> {
+  return jsonRequest("/api/providers", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function refreshProvider(id: string): Promise<ProviderResult> {
+  return jsonRequest(`/api/providers/${encodeURIComponent(id)}/refresh`, { method: "POST" });
+}
+
+export function deleteProvider(id: string): Promise<{ ok: boolean }> {
+  return jsonRequest(`/api/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function saveDefaultModel(providerId: string, modelId: string): Promise<{ ok: boolean }> {
